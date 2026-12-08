@@ -45,3 +45,19 @@ npm run dev            # desarrollo en http://localhost:3000
 - `.env` (variables de entorno y claves) tampoco se incluye.
 - Diseño adaptado a PC y celular en todas las pestañas.
 - Plantillas oficiales: AT-F1, AT-F3, AT-F8, AT-F9, Alimentación y Seguro (carpeta `templates/`).
+
+
+## Despliegue en Vercel (Firebase Firestore)
+
+La aplicación está desplegada en **https://car-w66y.vercel.app/** leyendo y escribiendo directamente en **Firebase Firestore** (proyecto `car-cusco`).
+
+Variables de entorno requeridas en Vercel (Settings → Environment Variables, entornos Production y Preview):
+
+| Variable | Valor |
+|---|---|
+| `DATA_BACKEND` | `firestore` |
+| `FIREBASE_PROJECT_ID` | `car-cusco` |
+| `FIREBASE_SERVICE_ACCOUNT` | contenido completo del JSON de la cuenta de servicio de Firebase |
+| `CAR_SECRETO` | cadena aleatoria con la que se firma la sesión |
+
+Inicio de sesión: `CAR_USUARIO` / `CAR_CONTRASENA` (por defecto `car` / `CAR-Cusco-2026`; se recomienda definir una contraseña privada en producción). Después de cambiar variables hay que pulsar **Redeploy**. La exportación a PDF requiere LibreOffice (disponible en Cloud Run; en Vercel descargar en XLSX).
