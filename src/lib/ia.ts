@@ -60,14 +60,25 @@ function quitarCercas(texto: string): string {
 
 export async function pedirTexto(sistemaExtra: string, usuario: string): Promise<string> {
   const zai = await obtenerCliente()
-  const completion = await zai.chat.completions.create({
-    messages: [
-      { role: 'assistant', content: `${SISTEMA_BASE}\n\n${sistemaExtra}` },
-      { role: 'user', content: usuario },
-    ],
-    thinking: { type: 'disabled' },
-  })
-  const contenido = completion.choices[0]?.message?.content ?? ''
+  const modelo = (process.env.ZAI_MODELO ?? '').trim() // la API pública exige "model"; la interna no lo necesita
+  let completion: { choices?: { message?: { content?: string } }[] }
+  try {
+    completion = await zai.chat.completions.create({
+      ...(modelo ? { model: modelo } : {}),
+      messages: [
+        { role: 'assistant', content: `${SISTEMA_BASE}\n\n${sistemaExtra}` },
+        { role: 'user', content: usuario },
+      ],
+      thinking: { type: 'disabled' },
+    })
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e)
+    if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET/i.test(msg)) {
+      throw new Error(`No se pudo conectar con el servicio de IA (${msg === 'fetch failed' ? 'endpoint no accesible desde este servidor' : msg}). Verifique la variable ZAI_BASE_URL.`)
+    }
+    throw e
+  }
+  const contenido = completion.choices?.[0]?.message?.content ?? ''
   if (!contenido.trim()) throw new Error('Respuesta vacía del modelo')
   return quitarCercas(contenido)
 }
