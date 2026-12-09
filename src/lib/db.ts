@@ -11,6 +11,7 @@
 import { PrismaClient } from '@prisma/client'
 import { getApps, initializeApp, cert, type App } from 'firebase-admin/app'
 import { getFirestore, type Firestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore'
+import { marcarCambioDatos } from './version-datos'
 
 const MODO = (process.env.DATA_BACKEND ?? 'prisma').toLowerCase() === 'firestore' ? 'firestore' : 'prisma'
 
@@ -292,6 +293,7 @@ function crearModelo(modelo: string) {
       }
       const ref = fs.collection(COLECCIONES[modelo]).doc(String(id))
       await ref.set(cuerpo)
+      marcarCambioDatos()
       return decode(modelo, (await ref.get()) as QueryDocumentSnapshot)
     },
 
@@ -304,6 +306,7 @@ function crearModelo(modelo: string) {
         ...(TIENE_UPDATED_AT.has(modelo) ? { updatedAt: new Date().toISOString() } : {}),
       }
       await snap.ref.set(patch, { merge: true })
+      marcarCambioDatos()
       return decode(modelo, (await snap.ref.get()) as QueryDocumentSnapshot)
     },
 
@@ -313,6 +316,7 @@ function crearModelo(modelo: string) {
       if (!snap) throw new Error(`Registro no encontrado en ${modelo}`)
       const fila = decode(modelo, snap)
       await snap.ref.delete()
+      marcarCambioDatos()
       return fila
     },
 
@@ -326,6 +330,7 @@ function crearModelo(modelo: string) {
           ...(TIENE_UPDATED_AT.has(modelo) ? { updatedAt: ahora } : {}),
         }
         await snap.ref.set(patch, { merge: true })
+        marcarCambioDatos()
         return decode(modelo, (await snap.ref.get()) as QueryDocumentSnapshot)
       }
       const id = await nextId(fs, modelo)
@@ -336,6 +341,7 @@ function crearModelo(modelo: string) {
       }
       const ref = fs.collection(COLECCIONES[modelo]).doc(String(id))
       await ref.set(cuerpo)
+      marcarCambioDatos()
       return decode(modelo, (await ref.get()) as QueryDocumentSnapshot)
     },
   }

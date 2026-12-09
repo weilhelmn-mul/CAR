@@ -1,5 +1,6 @@
 // Agregación estadística para análisis deportivo (solo servidor)
 import { db } from '@/lib/db'
+import { generacionDatos } from './version-datos'
 import { rangoPeriodo, periodoAnterior, MESES_ES, marcaTexto, nombreCompleto, type TipoPeriodo } from './periodos'
 
 export type MejorFila = {
@@ -7,14 +8,33 @@ export type MejorFila = {
   marca: string; marcaValor: number; unidad: string; fecha: string; competencia: string; mejora: number | null
 }
 
+// ---------- caché de lecturas (protege la cuota diaria de Firestore) ----------
+// La caché guarda los RESULTADOS DE LAS CONSULTAS (no los agregados), por eso
+// las filas jamás se mutan. Se invalida al instante con cualquier escritura
+// (generación de datos) y además caduca por tiempo; así los export y los
+// informes siempre ven los datos guardados más recientes.
+const TTL_CACHE_MS = 10 * 60 * 1000
+const cacheLecturas = new Map<string, { gen: number; t: number; valor: unknown }>()
+
+async function conCache<T>(clave: string, consulta: () => Promise<T>): Promise<T> {
+  const gen = generacionDatos()
+  const c = cacheLecturas.get(clave)
+  if (c && c.gen === gen && Date.now() - c.t < TTL_CACHE_MS) return c.valor as T
+  const valor = await consulta()
+  cacheLecturas.set(clave, { gen, t: Date.now(), valor })
+  return valor
+}
+
 export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, deportistaId?: number) {
   const r = rangoPeriodo(tipo, ref)
   const rPrev = rangoPeriodo(tipo, periodoAnterior(tipo, ref))
 
   const [todos, resultados, resultadosPrev] = await Promise.all([
-    db.deportista.findMany({ orderBy: [{ activo: 'desc' }, { orden: 'asc' }] }),
-    db.resultado.findMany({ where: { fecha: { gte: r.desde, lt: r.hasta }, ...(deportistaId ? { deportistaId } : {}) }, include: { deportista: true }, orderBy: { fecha: 'asc' } }),
-    db.resultado.findMany({ where: { fecha: { gte: rPrev.desde, lt: rPrev.hasta }, ...(deportistaId ? { deportistaId } : {}) } }),
+    conCache('deportistas:todos', () => db.deportista.findMany({ orderBy: [{ activo: 'desc' }, { orden: 'asc' }] })),
+    conCache(`resultados:${tipo}:${ref}:${deportistaId ?? ''}`, () =>
+      db.resultado.findMany({ where: { fecha: { gte: r.desde, lt: r.hasta }, ...(deportistaId ? { deportistaId } : {}) }, include: { deportista: true }, orderBy: { fecha: 'asc' } })),
+    conCache(`resultados-prev:${tipo}:${ref}:${deportistaId ?? ''}`, () =>
+      db.resultado.findMany({ where: { fecha: { gte: rPrev.desde, lt: rPrev.hasta }, ...(deportistaId ? { deportistaId } : {}) } })),
   ])
 
   const activos = todos.filter((d) => d.activo && !d.retirado)
