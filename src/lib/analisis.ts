@@ -30,6 +30,7 @@ export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, depor
   const mejores: MejorFila[] = []
   const prevBest = new Map<string, { v: number; unidad: string }>()
   resultadosPrev.forEach((res) => {
+    if (!(res.marcaValor > 0)) return // filas sin marca: no participan del PB previo
     const k = `${res.deportistaId}|${res.prueba}`
     const actual = prevBest.get(k)
     const mejor = !actual || (res.unidad === 'seg' ? res.marcaValor < actual.v : res.marcaValor > actual.v)
@@ -46,8 +47,10 @@ export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, depor
     const dep = todos.find((d) => d.id === depId)
     if (!dep) return
     pruebas.forEach((lista, prueba) => {
-      let mejor = lista[0]
-      for (const res of lista) {
+      const conMarca = lista.filter((r) => r.marcaValor > 0)
+      if (!conMarca.length) return // prueba sin marcas válidas: no entra al ranking de mejores
+      let mejor = conMarca[0]
+      for (const res of conMarca) {
         const mejorActual = res.unidad === 'seg' ? res.marcaValor < mejor.marcaValor : res.marcaValor > mejor.marcaValor
         if (mejorActual) mejor = res
       }

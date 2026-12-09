@@ -204,7 +204,7 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
                             <TableCell className="text-sm">{fmtFecha(r.fecha)}</TableCell>
                             <TableCell className="text-sm">{r.competencia}</TableCell>
                             <TableCell className="text-sm">{r.prueba}</TableCell>
-                            <TableCell className="text-sm font-bold">{r.marca}</TableCell>
+                            <TableCell className="text-sm font-bold">{r.marca || '—'}</TableCell>
                             <TableCell className="text-xs">{r.nivel}</TableCell>
                             <TableCell><Button size="sm" variant="ghost" className="text-red-600" onClick={() => eliminarRes(r.id)}><Trash2 className="h-4 w-4" /></Button></TableCell>
                           </TableRow>

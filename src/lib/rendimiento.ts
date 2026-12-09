@@ -16,8 +16,11 @@ export type MesSerie = {
 export type AnioSerie = { anio: number; valores: (number | null)[]; mejorMarca: string | null }
 
 const mejorDe = <T extends { marcaValor: number; unidad: string }>(lista: T[]): T | null => {
-  if (!lista.length) return null
-  return lista.reduce((m, r) => (r.unidad === 'seg' ? r.marcaValor < m.marcaValor : r.marcaValor > m.marcaValor) ? r : m)
+  // solo filas con marca numérica válida: las filas sin marca (PARTICIPÓ, DNF, por validar)
+  // tienen marcaValor null y no deben ganar nunca ni contaminar el promedio
+  const validas = lista.filter((r) => typeof r.marcaValor === 'number' && r.marcaValor > 0)
+  if (!validas.length) return null
+  return validas.reduce((m, r) => (r.unidad === 'seg' ? r.marcaValor < m.marcaValor : r.marcaValor > m.marcaValor) ? r : m)
 }
 
 export async function resumenRendimiento(depId: number) {
@@ -42,7 +45,8 @@ export async function analisisRendimiento(depId: number, prueba: string, anio: n
   const meses: MesSerie[] = Array.from({ length: 12 }, (_, i) => {
     const delMes = delAnio.filter((r) => r.fecha.getUTCMonth() === i)
     const mejor = mejorDe(delMes)
-    const promedio = delMes.length ? delMes.reduce((a, r) => a + r.marcaValor, 0) / delMes.length : null
+    const conMarca = delMes.filter((r) => r.marcaValor > 0)
+    const promedio = conMarca.length ? conMarca.reduce((a, r) => a + r.marcaValor, 0) / conMarca.length : null
     const puestos = delMes.map((r) => r.puesto).filter((p): p is number => !!p)
     return {
       mes: i + 1, mesNombre: MESES_ES[i], n: delMes.length,
@@ -68,7 +72,7 @@ export async function analisisRendimiento(depId: number, prueba: string, anio: n
   })
 
   // --- KPIs técnicos del año ---
-  const primero = delAnio[0] ?? null
+  const primero = delAnio.find((r) => r.marcaValor > 0) ?? null
   const progreso = primero && mejorAnio && primero.marcaValor > 0
     ? Math.round(
       (unidad === 'seg'
@@ -78,7 +82,7 @@ export async function analisisRendimiento(depId: number, prueba: string, anio: n
     : null
 
   // tendencia: regresión lineal mínimos cuadrados (x = mes decimal, y = marca)
-  const puntos = delAnio.map((r) => ({ x: r.fecha.getUTCMonth() + (r.fecha.getUTCDate() - 1) / 31, y: r.marcaValor }))
+  const puntos = delAnio.filter((r) => r.marcaValor > 0).map((r) => ({ x: r.fecha.getUTCMonth() + (r.fecha.getUTCDate() - 1) / 31, y: r.marcaValor }))
   let pendiente: number | null = null
   if (puntos.length >= 2) {
     const n = puntos.length
@@ -93,7 +97,7 @@ export async function analisisRendimiento(depId: number, prueba: string, anio: n
       : (unidad === 'seg' ? pendiente < 0 : pendiente > 0) ? 'MEJORA' : 'RETROCESO'
 
   // consistencia: coeficiente de variación de las marcas del año
-  const vals = delAnio.map((r) => r.marcaValor)
+  const vals = delAnio.filter((r) => r.marcaValor > 0).map((r) => r.marcaValor)
   const cv = vals.length >= 2 ? (() => {
     const m = vals.reduce((a, b) => a + b, 0) / vals.length
     const sd = Math.sqrt(vals.reduce((a, b) => a + (b - m) ** 2, 0) / vals.length)
@@ -107,7 +111,7 @@ export async function analisisRendimiento(depId: number, prueba: string, anio: n
   const aRegistro = (r: (typeof regs)[0]): RegAnio => ({
     id: r.id, fecha: r.fecha.toISOString(), competencia: r.competencia, sede: r.sede, nivel: r.nivel,
     marca: r.marca, marcaValor: r.marcaValor, unidad, puesto: r.puesto,
-    deltaPb: pbReg && pbReg.marcaValor > 0
+    deltaPb: pbReg && pbReg.marcaValor > 0 && r.marcaValor > 0
       ? Math.round(
         (unidad === 'seg'
           ? ((r.marcaValor - pbReg.marcaValor) / pbReg.marcaValor) * 100

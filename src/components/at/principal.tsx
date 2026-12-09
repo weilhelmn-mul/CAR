@@ -18,7 +18,7 @@ export default function Principal() {
   return (
     <div className="flex min-h-screen flex-col bg-slate-100">
       <header className="bg-gradient-to-r from-red-950 via-red-900 to-red-800 text-white shadow-lg">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
+        <div className="flex w-full flex-wrap items-center gap-3 px-4 py-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white font-black text-red-800">IPD</div>
           <div className="min-w-0">
             <h1 className="truncate text-base font-bold leading-tight sm:text-lg">SISTEMA DE GESTIÓN DE FORMATOS AT</h1>
@@ -35,7 +35,7 @@ export default function Principal() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-2 py-4 sm:px-4">
+      <main className="w-full flex-1 px-2 py-4 sm:px-4">
         <Tabs value={tab} onValueChange={setTab}>
           <TabsList className="mb-4 flex h-auto flex-wrap justify-start gap-1 bg-white p-1 shadow-sm">
             <TabsTrigger value="inicio" className="data-[state=active]:bg-red-800 data-[state=active]:text-white"><LayoutDashboard className="h-4 w-4" /> Inicio</TabsTrigger>

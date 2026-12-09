@@ -23,6 +23,7 @@ async function contextoAtleta(depId: number, desde: Date, hasta: Date): Promise<
   const prev = await db.resultado.findMany({ where: { deportistaId: depId, fecha: { lt: desde } }, orderBy: { fecha: 'desc' }, take: 40 })
   const mejoresPrev = new Map<string, { v: number; u: string }>()
   prev.forEach((r) => {
+    if (!(r.marcaValor > 0)) return // filas sin marca: fuera del PB previo
     const k = r.prueba
     const a = mejoresPrev.get(k)
     if (!a || (r.unidad === 'seg' ? r.marcaValor < a.v : r.marcaValor > a.v)) mejoresPrev.set(k, { v: r.marcaValor, u: r.unidad })
@@ -31,7 +32,7 @@ async function contextoAtleta(depId: number, desde: Date, hasta: Date): Promise<
     nombre: nombreCompleto(dep), sexo: dep.sexo, categoria: dep.categoria, deporte: dep.deporte,
     prueba: dep.prueba ?? 'no registrada', nivelTecnico: dep.nivelTecnico, modalidad: dep.modalidad,
     entrenador: dep.entrenador ?? 'no asignado', edad: edad(dep.fechaNacimiento),
-    resultados: res.map((r) => ({ fecha: r.fecha.toISOString().slice(0, 10), competencia: r.competencia, prueba: r.prueba, marca: marcaTexto(r.marcaValor, r.unidad) })),
+    resultados: res.map((r) => ({ fecha: r.fecha.toISOString().slice(0, 10), competencia: r.competencia, prueba: r.prueba, marca: r.marcaValor > 0 ? marcaTexto(r.marcaValor, r.unidad) : (r.marca || 'sin marca') })),
     mejoresAnteriores: [...mejoresPrev.entries()].map(([prueba, m]) => `${prueba}: ${marcaTexto(m.v, m.u)}`),
   }
 }
