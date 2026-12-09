@@ -8,7 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Plus, Trash2, Copy, Utensils, Trophy, CalendarDays } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
-import { api, BotonesExportar, BotonIA, TituloSeccion, BadgeCat, estadoAval } from './ui-at'
+import { api, cuerpoIA, BotonesExportar, BotonIA, TituloSeccion, BadgeCat, estadoAval } from './ui-at'
 import { fmtFecha } from '@/lib/periodos'
 
 type Dep = {
@@ -74,7 +74,7 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
   const informeIA = async () => {
     setCargandoIA(true)
     try {
-      const r = await api<{ texto: string }>('/api/ia', { method: 'POST', body: JSON.stringify({ tipo: 'ficha_informe', depId, periodo: new Date().toISOString().slice(0, 7) }) })
+      const r = await api<{ texto: string }>('/api/ia', { method: 'POST', body: cuerpoIA({ tipo: 'ficha_informe', depId, periodo: new Date().toISOString().slice(0, 7) }) })
       setInforme(r.texto)
     } catch (e) {
       toast({ title: 'IA no disponible', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' })

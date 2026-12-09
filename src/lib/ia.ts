@@ -2,6 +2,7 @@
 // z-ai-web-dev-sdk SOLO en el servidor.
 import ZAI from 'z-ai-web-dev-sdk'
 import type { ZAIConfig } from 'z-ai-web-dev-sdk'
+import { idModeloValido } from './modelos-ia'
 
 // En Vercel (y cualquier servidor sin archivo .z-ai-config) el cliente se
 // construye con variables de entorno. El SDK exige baseUrl + apiKey y este
@@ -58,9 +59,12 @@ function quitarCercas(texto: string): string {
   return t.trim()
 }
 
-export async function pedirTexto(sistemaExtra: string, usuario: string): Promise<string> {
+export async function pedirTexto(sistemaExtra: string, usuario: string, modeloSolicitado?: string): Promise<string> {
   const zai = await obtenerCliente()
-  const modelo = (process.env.ZAI_MODELO ?? '').trim() // la API pública exige "model"; la interna no lo necesita
+  // prioridad: modelo elegido en la interfaz (validado) → ZAI_MODELO del servidor.
+  // La API pública exige "model"; la interna no lo necesita: si no hay ninguno
+  // definido se omite el parámetro.
+  const modelo = idModeloValido(modeloSolicitado) || (process.env.ZAI_MODELO ?? '').trim()
   let completion: { choices?: { message?: { content?: string } }[] }
   try {
     completion = await zai.chat.completions.create({
@@ -83,8 +87,8 @@ export async function pedirTexto(sistemaExtra: string, usuario: string): Promise
   return quitarCercas(contenido)
 }
 
-export async function pedirJSON<T>(sistemaExtra: string, usuario: string): Promise<T> {
-  const texto = await pedirTexto(sistemaExtra, usuario)
+export async function pedirJSON<T>(sistemaExtra: string, usuario: string, modeloSolicitado?: string): Promise<T> {
+  const texto = await pedirTexto(sistemaExtra, usuario, modeloSolicitado)
   try {
     return JSON.parse(quitarCercas(texto)) as T
   } catch {

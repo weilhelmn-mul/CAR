@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Save, Info } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
-import { api, SelectorMes, BotonesExportar, BotonIA, etiquetaMes, AreaIA, TituloSeccion } from './ui-at'
+import { api, cuerpoIA, SelectorMes, BotonesExportar, BotonIA, etiquetaMes, AreaIA, TituloSeccion } from './ui-at'
 
 type DatosF9 = {
   jefe: string; planificadas: number; cumplidas: number; evaluacionCumplimiento: string
@@ -57,7 +57,7 @@ export default function FormatoF9() {
   const generar = async () => {
     setIaCargando(true)
     try {
-      const r = await api<{ json: Record<string, string> }>('/api/ia', { method: 'POST', body: JSON.stringify({ tipo: 'f9', periodo: mes, planificadas: d.planificadas, cumplidas: d.cumplidas }) })
+      const r = await api<{ json: Record<string, string> }>('/api/ia', { method: 'POST', body: cuerpoIA({ tipo: 'f9', periodo: mes, planificadas: d.planificadas, cumplidas: d.cumplidas }) })
       setD((x) => ({
         ...x,
         evaluacionCumplimiento: r.json.evaluacionCumplimiento ?? x.evaluacionCumplimiento,

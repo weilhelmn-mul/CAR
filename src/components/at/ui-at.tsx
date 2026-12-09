@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { FileSpreadsheet, FileText, Sparkles, Loader2 } from 'lucide-react'
 import { MESES_ES } from '@/lib/periodos'
+import { MODELOS_IA, MODELO_DEFECTO, idModeloValido } from '@/lib/modelos-ia'
 
 export async function api<T>(url: string, opciones?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...opciones, headers: { 'Content-Type': 'application/json', ...(opciones?.headers ?? {}) } })
@@ -29,6 +30,44 @@ export async function descargar(url: string, nombre: string) {
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+}
+
+// ---------- Selección del modelo IA (3 modelos disponibles) ----------
+const CLAVE_MODELO_IA = 'car_modelo_ia'
+
+/** modelo guardado en este navegador (cadena vacía = el del servidor) */
+export function modeloIASeleccionado(): string {
+  if (typeof window === 'undefined') return ''
+  try { return idModeloValido(window.localStorage.getItem(CLAVE_MODELO_IA)) } catch { return '' }
+}
+
+/** cuerpo de una petición a /api/ia: incluye el modelo elegido en la interfaz */
+export function cuerpoIA(datos: Record<string, unknown>): string {
+  return JSON.stringify({ ...datos, modelo: modeloIASeleccionado() })
+}
+
+/** Selector del modelo IA — se muestra una vez en el encabezado y vale para todo el sistema */
+export function SelectorModeloIA() {
+  const [modelo, setModelo] = useState('')
+  useEffect(() => { setModelo(modeloIASeleccionado()) }, []) // hidratar desde localStorage
+  const defecto = MODELOS_IA.find((m) => m.id === MODELO_DEFECTO)?.nombre ?? 'servidor'
+  return (
+    <label className="flex items-center gap-1.5 text-xs font-semibold" title="Modelo de IA usado al redactar informes y respuestas">
+      <Sparkles className="h-3.5 w-3.5 text-yellow-300" />
+      <span className="hidden text-red-100 md:inline">Modelo IA:</span>
+      <select
+        className="h-8 rounded-md border border-white/30 bg-white px-2 text-xs text-slate-700"
+        value={modelo}
+        onChange={(e) => {
+          setModelo(e.target.value)
+          try { window.localStorage.setItem(CLAVE_MODELO_IA, e.target.value) } catch { /* sin almacenamiento */ }
+        }}
+      >
+        <option value="">Automático ({defecto})</option>
+        {MODELOS_IA.map((m) => <option key={m.id} value={m.id} title={m.detalle}>{m.nombre}</option>)}
+      </select>
+    </label>
+  )
 }
 
 export function Kpi({ titulo, valor, detalle, icono }: { titulo: string; valor: string | number; detalle?: string; icono?: React.ReactNode }) {

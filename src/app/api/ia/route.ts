@@ -44,6 +44,7 @@ export async function POST(req: NextRequest) {
   try {
     const b = await req.json()
     const tipo = String(b.tipo ?? 'chat') as TipoIA
+    const modeloSel = typeof b.modelo === 'string' ? b.modelo : '' // selección de la interfaz (se valida en pedirTexto/pedirJSON)
     const hoy = new Date()
     const refMes = String(b.periodo ?? hoy.toISOString().slice(0, 7))
     const [y, m] = refMes.split('-').map(Number)
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest) {
       atleta.asistencia = f3?.asistencia ?? null
       atleta.cumplimiento = f3?.cumplimiento ?? null
       const { sistema, usuario } = construirPrompt(tipo, { atleta, periodoEtiqueta: etiqueta })
-      return NextResponse.json({ texto: await pedirTexto(sistema, usuario) })
+      return NextResponse.json({ texto: await pedirTexto(sistema, usuario, modeloSel) })
     }
 
     if (tipo === 'f1_textos') {
@@ -76,7 +77,7 @@ export async function POST(req: NextRequest) {
         MejoresMarcasDelMes: estad.mejores.map((x) => ({ nombre: x.nombre, prueba: x.prueba, marca: x.marca, mejora: x.mejora })),
       }
       const { sistema, usuario } = construirPrompt('f1_textos', datos)
-      return NextResponse.json({ json: await pedirJSON<Record<string, string>>(sistema, usuario) })
+      return NextResponse.json({ json: await pedirJSON<Record<string, string>>(sistema, usuario, modeloSel) })
     }
 
     if (tipo === 'f8') {
@@ -85,7 +86,7 @@ export async function POST(req: NextRequest) {
       const pruebas = [...new Set(deps.map((d) => d.prueba).filter(Boolean))].join(', ')
       const datos = { Mes: etiqueta, CAR: 'CUSCO', NDeportistas: deps.length, Categorias: categorias, Pruebas: pruebas, Deportes: [...new Set(deps.map((d) => d.deporte))].join(', ') }
       const { sistema, usuario } = construirPrompt('f8', datos)
-      return NextResponse.json({ json: await pedirJSON<{ actividades: { actividad: string; fecha: string; hora: string; lugar: string; observaciones: string }[] }>(sistema, usuario) })
+      return NextResponse.json({ json: await pedirJSON<{ actividades: { actividad: string; fecha: string; hora: string; lugar: string; observaciones: string }[] }>(sistema, usuario, modeloSel) })
     }
 
     if (tipo === 'f9') {
@@ -101,7 +102,7 @@ export async function POST(req: NextRequest) {
         MejoresMarcas: estad.mejores.slice(0, 10).map((x) => ({ nombre: x.nombre, prueba: x.prueba, marca: x.marca })),
       }
       const { sistema, usuario } = construirPrompt('f9', datos)
-      return NextResponse.json({ json: await pedirJSON<Record<string, string>>(sistema, usuario) })
+      return NextResponse.json({ json: await pedirJSON<Record<string, string>>(sistema, usuario, modeloSel) })
     }
 
     if (tipo === 'informe_analisis') {
@@ -110,7 +111,7 @@ export async function POST(req: NextRequest) {
       const estad = await calcularEstadisticas(tipoP, ref)
       const datos = { Periodo: estad.etiqueta, ...estad, detalle: undefined }
       const { sistema, usuario } = construirPrompt('informe_analisis', datos)
-      return NextResponse.json({ texto: limpiarMarkdown(await pedirTexto(sistema, usuario)) })
+      return NextResponse.json({ texto: limpiarMarkdown(await pedirTexto(sistema, usuario, modeloSel)) })
     }
 
     if (tipo === 'ficha_informe') {
@@ -124,12 +125,12 @@ export async function POST(req: NextRequest) {
         e.mejores.forEach((x) => mejores.push(`${tp === 'MENSUAL' ? 'Mes' : tp === 'ANUAL' ? 'Año' : tp.charAt(0) + tp.slice(1).toLowerCase()} (${x.prueba}): ${x.marca}`))
       }
       const { sistema, usuario } = construirPrompt('ficha_informe', { atleta, periodoEtiqueta: r.etiqueta })
-      return NextResponse.json({ texto: limpiarMarkdown(await pedirTexto(sistema, `${usuario}\n\nResumen de mejores marcas: ${JSON.stringify(mejores)}`)) })
+      return NextResponse.json({ texto: limpiarMarkdown(await pedirTexto(sistema, `${usuario}\n\nResumen de mejores marcas: ${JSON.stringify(mejores)}`, modeloSel)) })
     }
 
     // chat libre
     const { sistema, usuario } = construirPrompt('chat', { mensaje: String(b.mensaje ?? ''), contexto: b.contexto ?? null })
-    return NextResponse.json({ texto: await pedirTexto(sistema, usuario) })
+    return NextResponse.json({ texto: await pedirTexto(sistema, usuario, modeloSel) })
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Error del asistente IA' }, { status: 500 })
   }

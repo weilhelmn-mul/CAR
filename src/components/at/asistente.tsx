@@ -5,7 +5,7 @@ import { useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Send, Sparkles, Bot, Loader2 } from 'lucide-react'
-import { api, useDeportistas, nombreCompletoUI } from './ui-at'
+import { api, cuerpoIA, useDeportistas, nombreCompletoUI } from './ui-at'
 
 type Msg = { role: 'user' | 'ia'; texto: string }
 
@@ -37,7 +37,7 @@ export default function Asistente() {
       const dep = lista.find((d) => d.id === conContexto)
       const r = await api<{ texto: string }>('/api/ia', {
         method: 'POST',
-        body: JSON.stringify({ tipo: 'chat', mensaje: m, contexto: dep ? `Deportista seleccionado: ${nombreCompletoUI(dep)}, categoría ${dep.categoria}, ${dep.sexo}, prueba ${dep.prueba ?? 'no indicada'}` : null }),
+        body: cuerpoIA({ tipo: 'chat', mensaje: m, contexto: dep ? `Deportista seleccionado: ${nombreCompletoUI(dep)}, categoría ${dep.categoria}, ${dep.sexo}, prueba ${dep.prueba ?? 'no indicada'}` : null }),
       })
       setMensajes((ms) => [...ms, { role: 'ia', texto: r.texto }])
     } catch (e) {

@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { Loader2, Table2 } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Kpi, TituloSeccion, api, SelectorMes, BotonesExportar, BotonIA, PALETA, PALETA_SEXO } from './ui-at'
+import { Kpi, TituloSeccion, api, cuerpoIA, SelectorMes, BotonesExportar, BotonIA, PALETA, PALETA_SEXO } from './ui-at'
 import { GraficoBarras, GraficoDonut } from './charts'
 import type { TipoPeriodo } from '@/lib/periodos'
 import Rendimiento from './rendimiento'
@@ -38,7 +38,7 @@ export default function Analisis() {
   const generarInforme = async () => {
     setIaCargando(true)
     try {
-      const r = await api<{ texto: string }>('/api/ia', { method: 'POST', body: JSON.stringify({ tipo: 'informe_analisis', tipoPeriodo: tipo, ref }) })
+      const r = await api<{ texto: string }>('/api/ia', { method: 'POST', body: cuerpoIA({ tipo: 'informe_analisis', tipoPeriodo: tipo, ref }) })
       setInforme(r.texto)
     } catch (e) {
       setInforme(`No se pudo generar el informe IA: ${e instanceof Error ? e.message : 'error'}`)

@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Save, Plus, Trash2 } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
-import { api, SelectorMes, BotonesExportar, BotonIA, etiquetaMes, TituloSeccion } from './ui-at'
+import { api, cuerpoIA, SelectorMes, BotonesExportar, BotonIA, etiquetaMes, TituloSeccion } from './ui-at'
 
 type Act = { actividad: string; fecha: string; hora: string; lugar: string; observaciones: string }
 
@@ -38,7 +38,7 @@ export default function FormatoF8() {
   const generar = async () => {
     setIaCargando(true)
     try {
-      const r = await api<{ json: { actividades: Act[] } }>('/api/ia', { method: 'POST', body: JSON.stringify({ tipo: 'f8', periodo: mes }) })
+      const r = await api<{ json: { actividades: Act[] } }>('/api/ia', { method: 'POST', body: cuerpoIA({ tipo: 'f8', periodo: mes }) })
       setActs(r.json.actividades ?? [])
       toast({ title: `Plan generado: ${r.json.actividades?.length ?? 0} actividades` })
     } catch (e) { toast({ title: 'IA no disponible', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }

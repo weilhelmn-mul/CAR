@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { LayoutDashboard, Users, FileText, BarChart3, Bot, FileSignature } from 'lucide-react'
+import { SelectorModeloIA } from './ui-at'
 import Inicio from './inicio'
 import Deportistas from './deportistas'
 import Formatos from './formatos'
@@ -24,7 +25,8 @@ export default function Principal() {
             <h1 className="truncate text-base font-bold leading-tight sm:text-lg">SISTEMA DE GESTIÓN DE FORMATOS AT</h1>
             <p className="text-[11px] uppercase tracking-wider text-red-200 sm:text-xs">Instituto Peruano del Deporte · DINADAF · CAR Cusco</p>
           </div>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <SelectorModeloIA />
             <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">v3.0 · con Asistente IA</span>
             <button
               onClick={async () => { await fetch('/api/auth/logout', { method: 'POST' }); window.location.href = '/login' }}

@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Save } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
-import { api, useDeportistas, SelectorMes, BotonesExportar, AreaIA, etiquetaMes, nombreCompletoUI, TituloSeccion } from './ui-at'
+import { api, cuerpoIA, useDeportistas, SelectorMes, BotonesExportar, AreaIA, etiquetaMes, nombreCompletoUI, TituloSeccion } from './ui-at'
 import { DIAS_SEM, HORARIO_DEFAULT } from '@/lib/periodos'
 
 type DatosF3 = {
@@ -49,7 +49,7 @@ export default function FormatoF3() {
     if (!depId) { toast({ title: 'Seleccione un deportista primero' }); return }
     setIaCargando(campo)
     try {
-      const r = await api<{ texto: string }>('/api/ia', { method: 'POST', body: JSON.stringify({ tipo: campo, depId, periodo: mes }) })
+      const r = await api<{ texto: string }>('/api/ia', { method: 'POST', body: cuerpoIA({ tipo: campo, depId, periodo: mes }) })
       setDatos((d) => ({ ...d, [campo.replace('f3_', '')]: r.texto }))
     } catch (e) { toast({ title: 'IA no disponible', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }
     finally { setIaCargando(null) }

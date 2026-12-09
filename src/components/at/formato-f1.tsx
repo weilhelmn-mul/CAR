@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Save, Table2 } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
-import { api, SelectorMes, BotonesExportar, BotonIA, etiquetaMes, TituloSeccion } from './ui-at'
+import { api, cuerpoIA, SelectorMes, BotonesExportar, BotonIA, etiquetaMes, TituloSeccion } from './ui-at'
 
 type Matricula = { cat: string; retiros: number; ingresos: number; damas: number; varones: number; total: number; sesiones: number; manana: string; tarde: string }
 type Fila = { deportistaId: number; nombre: string; deporte: string; nivel: string; asistencia: number | null; cumplimiento: number | null; observaciones: string }
@@ -46,7 +46,7 @@ export default function FormatoF1() {
       const prom = (arr: (number | null)[]) => arr.length ? Math.round((arr.reduce<number>((a, x) => a + (x ?? 0), 0) / arr.length) * 10) / 10 : null
       const r = await api<{ json: Record<string, string> }>('/api/ia', {
         method: 'POST',
-        body: JSON.stringify({
+        body: cuerpoIA({
           tipo: 'f1_textos', periodo: mes,
           deportistas: filas.length,
           asistenciaPromedio: prom(f3s.map((f) => f.asistencia)),
