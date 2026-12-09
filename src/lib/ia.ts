@@ -1,13 +1,55 @@
 // Servicio de IA — redacción técnica de formularios (ciencias del deporte)
 // z-ai-web-dev-sdk SOLO en el servidor.
 import ZAI from 'z-ai-web-dev-sdk'
+import type { ZAIConfig } from 'z-ai-web-dev-sdk'
+
+// En Vercel (y cualquier servidor sin archivo .z-ai-config) el cliente se
+// construye con variables de entorno. El SDK exige baseUrl + apiKey y este
+// entorno también valida el header X-Token (ZAI_TOKEN); chatId y userId son
+// opcionales. Con el archivo .z-ai-config presente (desarrollo) no hace falta
+// definir nada.
+function configDesdeEntorno(): ZAIConfig | null {
+  const baseUrl = (process.env.ZAI_BASE_URL ?? '').trim()
+  const apiKey = (process.env.ZAI_API_KEY ?? '').trim()
+  if (!baseUrl || !apiKey) return null
+  const cfg: ZAIConfig = { baseUrl, apiKey }
+  const token = (process.env.ZAI_TOKEN ?? '').trim()
+  const chatId = (process.env.ZAI_CHAT_ID ?? '').trim()
+  const userId = (process.env.ZAI_USER_ID ?? '').trim()
+  if (token) cfg.token = token
+  if (chatId) cfg.chatId = chatId
+  if (userId) cfg.userId = userId
+  return cfg
+}
+
+let clienteIA: Promise<ZAI> | null = null
+
+function obtenerCliente(): Promise<ZAI> {
+  clienteIA ??= (async () => {
+    const cfg = configDesdeEntorno()
+    if (cfg) {
+      // el constructor es público en runtime; el tipado lo marca privado
+      const Constructor = ZAI as unknown as new (c: ZAIConfig) => ZAI
+      return new Constructor(cfg)
+    }
+    return ZAI.create()
+  })().catch((e) => {
+    clienteIA = null // permitir reintento en la siguiente llamada
+    const msg = e instanceof Error ? e.message : String(e)
+    if (msg.includes('Configuration file not found') || msg.includes('.z-ai-config')) {
+      throw new Error('La IA no está configurada en este servidor: definan las variables de entorno ZAI_BASE_URL, ZAI_API_KEY y ZAI_TOKEN (o incluyan un archivo .z-ai-config válido).')
+    }
+    throw e
+  })
+  return clienteIA
+}
 
 const SISTEMA_BASE = `Eres el asesor técnico deportivo del Instituto Peruano del Deporte (IPD) — Dirección Nacional de Deportes Afiliados (DINADAF), Centro Alto Rendimiento (CAR) Cusco, especialista en ciencias del deporte aplicadas al atletismo.
 Escribes textos TÉCNICOS, FORMALES y ORIGINALES en español, con terminología propia del entrenamiento deportivo: periodización (macrociclo, mesociclo, microciclo), preparación general y específica, volumen, intensidad, densidad, carga interna y externa, transferencia, test de campo, control y chequeo, profilaxis, balance nutricional.
 Reglas:
 - USA SOLO los datos del contexto entregado; NO inventes cifras, nombres, marcas, fechas, lesiones ni resultados.
 - Si un dato falta, redacta de forma general sin inventarlo.
-- Tono institucional IPD, tercera persona o primera persona institucional, sinmarkdown.
+- Tono institucional IPD, tercera persona o primera persona institucional, sin markdown.
 - Extensión según lo pedido; frases completas y precisas.`
 
 function quitarCercas(texto: string): string {
@@ -17,7 +59,7 @@ function quitarCercas(texto: string): string {
 }
 
 export async function pedirTexto(sistemaExtra: string, usuario: string): Promise<string> {
-  const zai = await ZAI.create()
+  const zai = await obtenerCliente()
   const completion = await zai.chat.completions.create({
     messages: [
       { role: 'assistant', content: `${SISTEMA_BASE}\n\n${sistemaExtra}` },

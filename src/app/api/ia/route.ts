@@ -4,6 +4,9 @@ import { pedirTexto, pedirJSON, construirPrompt, type ContextoAtleta, type TipoI
 import { rangoPeriodo, marcaTexto, nombreCompleto, MESES_ES, type TipoPeriodo } from '@/lib/periodos'
 import { calcularEstadisticas } from '@/lib/analisis'
 
+// la generación de informes con IA puede tardar más que el límite por defecto
+export const maxDuration = 60
+
 /** los informes se muestran como texto plano: quita negritas/títulos markdown */
 function limpiarMarkdown(t: string): string {
   return t.replace(/\*\*/g, '').replace(/^#+ /gm, '')
