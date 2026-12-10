@@ -1,8 +1,11 @@
 // ============================================================================
-// Capa de datos del sistema — doble motor:
-//   · DATA_BACKEND=firestore → Firestore (Google) — producción / despliegue.
+// Capa de datos del sistema — tres motores:
+//   · DATA_BACKEND=firestore → Firestore (Google) — respaldo / retrocompatibilidad.
 //     Credenciales: FIREBASE_SERVICE_ACCOUNT (JSON) o ADC (Cloud Run).
-//   · resto → Prisma + SQLite (desarrollo local, comportamiento verificado).
+//   · DATA_BACKEND=postgres o DATABASE_URL postgres:// → Prisma + PostgreSQL
+//     (Neon) — producción.
+//   · resto → Prisma + SQLite (desarrollo local, requiere regenerar el cliente
+//     con un esquema sqlite; ya no se usa en producción).
 // La API expuesta es idéntica al subconjunto de Prisma que usa la aplicación
 // (findMany, findUnique, create, update, delete, upsert, include, where con
 // contains/gte/lt/OR, orderBy), por eso las rutas API no cambian.
@@ -32,7 +35,12 @@ async function lecturaCacheada<T>(clave: string, consulta: () => Promise<T>): Pr
   return valor
 }
 
-const MODO = (process.env.DATA_BACKEND ?? 'prisma').toLowerCase() === 'firestore' ? 'firestore' : 'prisma'
+const URL_BD = (process.env.DATABASE_URL ?? '').trim()
+const BACKEND_ELEGIDO = (
+  process.env.DATA_BACKEND ??
+  (URL_BD.startsWith('postgres') || URL_BD.startsWith('postgresql') ? 'postgres' : 'sqlite')
+).toLowerCase()
+const MODO = BACKEND_ELEGIDO === 'firestore' ? 'firestore' : 'prisma'
 
 const COLECCIONES: Record<string, string> = {
   deportista: 'deportistas',
