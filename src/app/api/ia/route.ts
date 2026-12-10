@@ -19,6 +19,19 @@ function edad(fechaNac: Date): number {
   return e
 }
 
+/** número desde el body/formulario: null si viene vacío o no numérico */
+function num(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null
+  const n = Number(v)
+  return Number.isFinite(n) ? n : null
+}
+
+/** fecha a YYYY-MM-DD (acepta Date o cadena ISO) sin romperse */
+function fechaIso(d: unknown): string | null {
+  const dt = d instanceof Date ? d : new Date(String(d ?? ''))
+  return isNaN(dt.getTime()) ? null : dt.toISOString().slice(0, 10)
+}
+
 async function contextoAtleta(depId: number, desde: Date, hasta: Date): Promise<ContextoAtleta | null> {
   const dep = await db.deportista.findUnique({ where: { id: depId } })
   if (!dep) return null
@@ -56,9 +69,11 @@ export async function POST(req: NextRequest) {
       const atleta = await contextoAtleta(depId, r.desde, r.hasta)
       if (!atleta) return NextResponse.json({ error: 'Deportista no encontrado' }, { status: 404 })
       const f3 = await db.formatoF3.findUnique({ where: { deportistaId_periodo: { deportistaId: depId, periodo: refMes } } })
-      atleta.asistencia = f3?.asistencia ?? null
-      atleta.cumplimiento = f3?.cumplimiento ?? null
-      const { sistema, usuario } = construirPrompt(tipo, { atleta, periodoEtiqueta: etiqueta })
+      // lo que el técnico escribió AHORA en el formulario prevalece sobre lo guardado
+      const form = (b.contenidoFormulario ?? {}) as Record<string, unknown>
+      atleta.asistencia = num(form.asistencia) ?? f3?.asistencia ?? null
+      atleta.cumplimiento = num(form.cumplimiento) ?? f3?.cumplimiento ?? null
+      const { sistema, usuario } = construirPrompt(tipo, { atleta, periodoEtiqueta: etiqueta, contenidoFormulario: form })
       return NextResponse.json({ texto: await pedirTexto(sistema, usuario, modeloSel) })
     }
 
@@ -76,32 +91,45 @@ export async function POST(req: NextRequest) {
         CumplimientoPromedio: cum.length ? Math.round((cum.reduce((a, x) => a + (x.cumplimiento ?? 0), 0) / cum.length) * 10) / 10 : null,
         MejoresMarcasDelMes: estad.mejores.map((x) => ({ nombre: x.nombre, prueba: x.prueba, marca: x.marca, mejora: x.mejora })),
       }
-      const { sistema, usuario } = construirPrompt('f1_textos', datos)
+      const { sistema, usuario } = construirPrompt('f1_textos', { ...datos, contenidoFormulario: b.contenidoFormulario ?? null })
       return NextResponse.json({ json: await pedirJSON<Record<string, string>>(sistema, usuario, modeloSel) })
     }
 
     if (tipo === 'f8') {
       const deps = await db.deportista.findMany({ where: { activo: true, retirado: false } })
+      const todos = await db.deportista.findMany({})
+      const mapaNombres = new Map(todos.map((d) => [d.id, nombreCompleto(d)]))
       const categorias = [...new Set(deps.map((d) => d.categoria))].join(', ')
       const pruebas = [...new Set(deps.map((d) => d.prueba).filter(Boolean))].join(', ')
-      const datos = { Mes: etiqueta, CAR: 'CUSCO', NDeportistas: deps.length, Categorias: categorias, Pruebas: pruebas, Deportes: [...new Set(deps.map((d) => d.deporte))].join(', ') }
-      const { sistema, usuario } = construirPrompt('f8', datos)
+      const r = rangoPeriodo('MENSUAL', refMes)
+      const resultadosMes = await db.resultado.findMany({ where: { fecha: { gte: r.desde, lt: r.hasta } }, orderBy: { fecha: 'asc' } })
+      const estad = await calcularEstadisticas('MENSUAL', refMes)
+      const datos = {
+        Mes: etiqueta, CAR: 'CUSCO', NDeportistas: deps.length, Categorias: categorias, Pruebas: pruebas,
+        Deportes: [...new Set(deps.map((d) => d.deporte))].join(', '),
+        Deportistas: deps.map((d) => ({ nombre: nombreCompleto(d), sexo: d.sexo, categoria: d.categoria, prueba: d.prueba ?? 'no registrada', entrenador: d.entrenador ?? 'no asignado' })),
+        CompetenciasDelMes: resultadosMes.map((x) => ({ fecha: fechaIso(x.fecha), deportista: mapaNombres.get(x.deportistaId) ?? `id ${x.deportistaId}`, competencia: x.competencia, prueba: x.prueba, marca: x.marca })),
+        MejoresMarcasDelMes: estad.mejores.slice(0, 10).map((x) => ({ nombre: x.nombre, prueba: x.prueba, marca: x.marca })),
+      }
+      const { sistema, usuario } = construirPrompt('f8', { ...datos, contenidoFormulario: b.contenidoFormulario ?? null })
       return NextResponse.json({ json: await pedirJSON<{ actividades: { actividad: string; fecha: string; hora: string; lugar: string; observaciones: string }[] }>(sistema, usuario, modeloSel) })
     }
 
     if (tipo === 'f9') {
+      const form = (b.contenidoFormulario ?? {}) as Record<string, unknown>
       const f3s = await db.formatoF3.findMany({ where: { periodo: refMes } })
       const asis = f3s.filter((x) => x.asistencia != null), cum = f3s.filter((x) => x.cumplimiento != null)
       const estad = await calcularEstadisticas('MENSUAL', refMes)
       const datos = {
         MesEvaluado: etiqueta, CAR: 'CUSCO',
-        TareasPlanificadas: Number(b.planificadas ?? 0), TareasCumplidas: Number(b.cumplidas ?? 0),
-        AsistenciaPromedio: asis.length ? Math.round((asis.reduce((a, x) => a + (x.asistencia ?? 0), 0) / asis.length) * 10) / 10 : null,
-        CumplimientoPreparacion: cum.length ? Math.round((cum.reduce((a, x) => a + (x.cumplimiento ?? 0), 0) / cum.length) * 10) / 10 : null,
+        TareasPlanificadas: num(form.planificadas) ?? Number(b.planificadas ?? 0),
+        TareasCumplidas: num(form.cumplidas) ?? Number(b.cumplidas ?? 0),
+        AsistenciaPromedio: num(form.asistenciaPromedio) ?? (asis.length ? Math.round((asis.reduce((a, x) => a + (x.asistencia ?? 0), 0) / asis.length) * 10) / 10 : null),
+        CumplimientoPreparacion: num(form.cumplimientoPreparacion) ?? (cum.length ? Math.round((cum.reduce((a, x) => a + (x.cumplimiento ?? 0), 0) / cum.length) * 10) / 10 : null),
         InformesF3Recibidos: f3s.length, DeportistasActivos: estad.activos,
         MejoresMarcas: estad.mejores.slice(0, 10).map((x) => ({ nombre: x.nombre, prueba: x.prueba, marca: x.marca })),
       }
-      const { sistema, usuario } = construirPrompt('f9', datos)
+      const { sistema, usuario } = construirPrompt('f9', { ...datos, contenidoFormulario: form })
       return NextResponse.json({ json: await pedirJSON<Record<string, string>>(sistema, usuario, modeloSel) })
     }
 
@@ -119,13 +147,31 @@ export async function POST(req: NextRequest) {
       const r = rangoPeriodo('MENSUAL', refMes)
       const atleta = await contextoAtleta(depId, r.desde, r.hasta)
       if (!atleta) return NextResponse.json({ error: 'Deportista no encontrado' }, { status: 404 })
+      // TODA la información del sistema del deportista: perfil completo, histórico,
+      // mejores marcas por periodo y programa de alimentación
+      const depFull = await db.deportista.findUnique({ where: { id: depId }, include: { alimentaciones: { orderBy: { periodo: 'desc' }, take: 4 } } })
+      const historico = await db.resultado.findMany({ where: { deportistaId: depId }, orderBy: { fecha: 'desc' }, take: 20 })
       const mejores: string[] = []
       for (const [tp, rf] of [['MENSUAL', refMes], ['BIMESTRAL', refMes], ['TRIMESTRAL', refMes], ['ANUAL', String(y)]] as [TipoPeriodo, string][]) {
         const e = await calcularEstadisticas(tp, rf, depId)
         e.mejores.forEach((x) => mejores.push(`${tp === 'MENSUAL' ? 'Mes' : tp === 'ANUAL' ? 'Año' : tp.charAt(0) + tp.slice(1).toLowerCase()} (${x.prueba}): ${x.marca}`))
       }
-      const { sistema, usuario } = construirPrompt('ficha_informe', { atleta, periodoEtiqueta: r.etiqueta })
-      return NextResponse.json({ texto: limpiarMarkdown(await pedirTexto(sistema, `${usuario}\n\nResumen de mejores marcas: ${JSON.stringify(mejores)}`, modeloSel)) })
+      const ficha = {
+        ...atleta,
+        Perfil: depFull ? {
+          fechaIngreso: fechaIso(depFull.fechaIngreso),
+          procedencia: depFull.procedencia,
+          seguroPAD: depFull.pad ? 'SI' : 'NO',
+          estado: depFull.retirado ? 'RETIRADO' : depFull.activo ? 'ACTIVO' : 'INACTIVO',
+          vencimientoContinuidad: fechaIso(depFull.fechaVencimientoContinuidad),
+          avalMedicoVence: fechaIso(depFull.fechaCaducidadAval),
+        } : null,
+        HistoricoReciente: historico.map((x) => ({ fecha: fechaIso(x.fecha), competencia: x.competencia, prueba: x.prueba, marca: x.marca })),
+        MejoresMarcasPorPeriodo: mejores,
+        Alimentacion: (depFull?.alimentaciones ?? []).map((a) => ({ periodo: a.periodo, incluido: a.incluido ? 'Sí' : 'No' })),
+      }
+      const { sistema, usuario } = construirPrompt('ficha_informe', { atleta: ficha, periodoEtiqueta: r.etiqueta })
+      return NextResponse.json({ texto: limpiarMarkdown(await pedirTexto(sistema, usuario, modeloSel)) })
     }
 
     // chat libre

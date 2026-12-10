@@ -52,6 +52,9 @@ export default function FormatoF1() {
           asistenciaPromedio: prom(f3s.map((f) => f.asistencia)),
           cumplimientoPromedio: prom(filas.map((f) => f.cumplimiento)),
           mejoresMarcas: filas.length,
+          // contenido actual del formato: matrículas editadas, filas por deportista
+          // (con observaciones escritas) y secciones ya redactadas
+          contenidoFormulario: { matriculas, filas, textos },
         }),
       })
       setTextos((t) => ({ ...t, ...r.json }))

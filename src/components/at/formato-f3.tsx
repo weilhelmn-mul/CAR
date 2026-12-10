@@ -49,7 +49,16 @@ export default function FormatoF3() {
     if (!depId) { toast({ title: 'Seleccione un deportista primero' }); return }
     setIaCargando(campo)
     try {
-      const r = await api<{ texto: string }>('/api/ia', { method: 'POST', body: cuerpoIA({ tipo: campo, depId, periodo: mes }) })
+      // se envía TODO el contenido actual del formato (cajas de texto en pantalla)
+      // para que la IA redacte en coherencia con lo ya escrito y con los datos del sistema
+      const contenidoFormulario = {
+        objetivos: datos.objetivos, horario: datos.horario, asistencia: datos.asistencia,
+        cumplimiento: datos.cumplimiento, testControles: datos.testControles,
+        detallePreparacion: datos.detallePreparacion, competencias: datos.competencias,
+        cumplimientoObjetivos: datos.cumplimientoObjetivos, evaluacionGeneral: datos.evaluacionGeneral,
+        observaciones: datos.observaciones,
+      }
+      const r = await api<{ texto: string }>('/api/ia', { method: 'POST', body: cuerpoIA({ tipo: campo, depId, periodo: mes, contenidoFormulario }) })
       setDatos((d) => ({ ...d, [campo.replace('f3_', '')]: r.texto }))
     } catch (e) { toast({ title: 'IA no disponible', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }
     finally { setIaCargando(null) }

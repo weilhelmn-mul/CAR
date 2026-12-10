@@ -57,7 +57,17 @@ export default function FormatoF9() {
   const generar = async () => {
     setIaCargando(true)
     try {
-      const r = await api<{ json: Record<string, string> }>('/api/ia', { method: 'POST', body: cuerpoIA({ tipo: 'f9', periodo: mes, planificadas: d.planificadas, cumplidas: d.cumplidas }) })
+      // se envía TODO el contenido actual del formato (cajas de texto en pantalla)
+      // para que la IA redacte en coherencia con lo ya escrito y con los datos del sistema
+      const contenidoFormulario = {
+        jefe: d.jefe, planificadas: d.planificadas, cumplidas: d.cumplidas,
+        cumplimientoPreparacion: d.cumplimientoPreparacion, asistenciaPromedio: d.asistenciaPromedio,
+        dificultades: d.dificultades, resenaRevision: d.resenaRevision, visitas: d.visitas,
+        evaluacionVisitas: d.evaluacionVisitas, resumenDificultades: d.resumenDificultades,
+        baseDatos: d.baseDatos, calendario: d.calendario, capacitaciones: d.capacitaciones,
+        analisisObjetivos: d.analisisObjetivos, otrosInteres: d.otrosInteres, calificacion: d.calificacion,
+      }
+      const r = await api<{ json: Record<string, string> }>('/api/ia', { method: 'POST', body: cuerpoIA({ tipo: 'f9', periodo: mes, planificadas: d.planificadas, cumplidas: d.cumplidas, contenidoFormulario }) })
       setD((x) => ({
         ...x,
         evaluacionCumplimiento: r.json.evaluacionCumplimiento ?? x.evaluacionCumplimiento,

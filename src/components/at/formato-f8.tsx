@@ -38,9 +38,15 @@ export default function FormatoF8() {
   const generar = async () => {
     setIaCargando(true)
     try {
-      const r = await api<{ json: { actividades: Act[] } }>('/api/ia', { method: 'POST', body: cuerpoIA({ tipo: 'f8', periodo: mes }) })
-      setActs(r.json.actividades ?? [])
-      toast({ title: `Plan generado: ${r.json.actividades?.length ?? 0} actividades` })
+      // se envía el contenido actual del plan (actividades ya escritas) para que la IA
+      // genere actividades complementarias y coherentes con las pruebas de los deportistas
+      const r = await api<{ json: { actividades: Act[] } }>('/api/ia', { method: 'POST', body: cuerpoIA({ tipo: 'f8', periodo: mes, contenidoFormulario: { jefe, actividades: acts } }) })
+      // se conservan las actividades escritas por el técnico y se añaden las generadas (sin duplicados)
+      const escritas = acts.filter((a) => a.actividad.trim() !== '')
+      const clave = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ')
+      const generadas = (r.json.actividades ?? []).filter((a) => a.actividad && !escritas.some((e) => clave(e.actividad) === clave(a.actividad)))
+      setActs([...escritas, ...generadas])
+      toast({ title: escritas.length ? `Plan generado: ${generadas.length} actividades añadidas (se conservaron ${escritas.length} escritas)` : `Plan generado: ${generadas.length} actividades` })
     } catch (e) { toast({ title: 'IA no disponible', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }
     finally { setIaCargando(false) }
   }

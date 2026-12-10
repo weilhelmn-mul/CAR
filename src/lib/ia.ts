@@ -49,6 +49,7 @@ const SISTEMA_BASE = `Eres el asesor técnico deportivo del Instituto Peruano de
 Escribes textos TÉCNICOS, FORMALES y ORIGINALES en español, con terminología propia del entrenamiento deportivo: periodización (macrociclo, mesociclo, microciclo), preparación general y específica, volumen, intensidad, densidad, carga interna y externa, transferencia, test de campo, control y chequeo, profilaxis, balance nutricional.
 Reglas:
 - USA SOLO los datos del contexto entregado; NO inventes cifras, nombres, marcas, fechas, lesiones ni resultados.
+- Si se entrega CONTENIDO ACTUAL DEL FORMATO (cajas de texto que el técnico escribió o modificó), redacta en coherencia ESTRICTA con él: es la base del texto; no lo contradigas, no repitas frases literales y complétalo con los datos del sistema.
 - Si un dato falta, redacta de forma general sin inventarlo.
 - Tono institucional IPD, tercera persona o primera persona institucional, sin markdown.
 - Extensión según lo pedido; frases completas y precisas.`
@@ -116,12 +117,34 @@ export type TipoIA =
   | 'informe_analisis' | 'ficha_informe' | 'chat'
 
 const CAMPOS_F3: Record<string, { titulo: string; instruccion: string; ext: string }> = {
-  f3_objetivos: { titulo: 'OBJETIVOS Y METAS DE LA PREPARACIÓN', instruccion: 'Redacta los objetivos y metas de la preparación del deportista para el mes indicado (2–4 objetivos concretos coherentes con su etapa y prueba). Numéralos.', ext: '120–180 palabras' },
-  f3_testControles: { titulo: 'RESULTADOS DE TEST PEDAGÓGICOS, CONTROLES INTERNOS Y AVANCES', instruccion: 'Redacta un análisis de los resultados de los test/controles del mes a partir de las marcas registradas (comparación con registros previos si se dan, avances de la preparación).', ext: '100–160 palabras' },
-  f3_detallePreparacion: { titulo: 'DETALLE DE LA PREPARACIÓN EN LA ETAPA O PERIODO ACTUAL', instruccion: 'Describe la etapa/periodo de preparación en que se encuentra el deportista (general, específica, competitiva), contenidos y orientación de las cargas según su prueba y categoría.', ext: '100–160 palabras' },
-  f3_competencias: { titulo: 'PARTICIPACIÓN EN COMPETENCIAS NACIONALES E INTERNACIONALES', instruccion: 'Detalla la participación del deportista en competencias/controles del mes SOLO con los datos entregados (nombre, fecha, marca, puesto). Si no hay registros de competencia oficial, indica la participación en controles internos y las metas competitivas próximas de forma general.', ext: '100–160 palabras' },
-  f3_cumplimientoObjetivos: { titulo: 'CUMPLIMIENTO DE LOS OBJETIVOS DEL ENTRENAMIENTO Y/O COMPETENCIAS', instruccion: 'Evalúa el cumplimiento de los objetivos en función de los porcentajes de asistencia y cumplimiento del plan entregados, y las marcas registradas.', ext: '90–140 palabras' },
-  f3_evaluacionGeneral: { titulo: 'EVALUACIÓN GENERAL DE LA PREPARACIÓN Y PROGRESOS DEPORTIVOS', instruccion: 'Redacta la evaluación general de la preparación del mes: nivel de cumplimiento, progresos observados, aspectos a reforzar y recomendaciones técnicas.', ext: '120–180 palabras' },
+  f3_objetivos: { titulo: 'OBJETIVOS Y METAS DE LA PREPARACIÓN', instruccion: 'Redacta los objetivos y metas de la preparación del deportista para el mes indicado (2–4 objetivos concretos coherentes con su etapa, prueba y contenido ya escrito en el formato). Numéralos.', ext: '120–180 palabras' },
+  f3_testControles: { titulo: 'RESULTADOS DE TEST PEDAGÓGICOS, CONTROLES INTERNOS Y AVANCES', instruccion: 'Redacta un análisis de los resultados de los test/controles del mes a partir de las marcas registradas (comparación con registros previos si se dan, avances de la preparación), en coherencia con lo ya escrito en el formato.', ext: '100–160 palabras' },
+  f3_detallePreparacion: { titulo: 'DETALLE DE LA PREPARACIÓN EN LA ETAPA O PERIODO ACTUAL', instruccion: 'Describe la etapa/periodo de preparación en que se encuentra el deportista (general, específica, competitiva), contenidos y orientación de las cargas según su prueba, categoría y horario de entrenamiento del formato.', ext: '100–160 palabras' },
+  f3_competencias: { titulo: 'PARTICIPACIÓN EN COMPETENCIAS NACIONALES E INTERNACIONALES', instruccion: 'Detalla la participación del deportista en competencias/controles del mes SOLO con los datos entregados (nombre, fecha, marca, puesto) y lo anotado en la caja del formato. Si no hay registros de competencia oficial, indica la participación en controles internos y las metas competitivas próximas de forma general.', ext: '100–160 palabras' },
+  f3_cumplimientoObjetivos: { titulo: 'CUMPLIMIENTO DE LOS OBJETIVOS DEL ENTRENAMIENTO Y/O COMPETENCIAS', instruccion: 'Evalúa el cumplimiento de los objetivos en función de los porcentajes de asistencia y cumplimiento del plan (los del formulario si se entregan, si no los guardados), los objetivos ya redactados en el formato y las marcas registradas.', ext: '90–140 palabras' },
+  f3_evaluacionGeneral: { titulo: 'EVALUACIÓN GENERAL DE LA PREPARACIÓN Y PROGRESOS DEPORTIVOS', instruccion: 'Redacta la evaluación general de la preparación del mes: nivel de cumplimiento, progresos observados, aspectos a reforzar y recomendaciones técnicas, integrando lo escrito en las demás secciones del formato.', ext: '120–180 palabras' },
+}
+
+/** Determina si el objeto tiene al menos un valor escrito (no vacío). */
+function tieneContenido(obj: unknown): boolean {
+  if (!obj || typeof obj !== 'object') return false
+  return Object.values(obj as Record<string, unknown>).some((v) => {
+    if (v == null || v === '' || v === false) return false
+    if (Array.isArray(v)) return v.length > 0
+    if (typeof v === 'object') return Object.keys(v as object).length > 0
+    return true
+  })
+}
+
+/**
+ * Bloque común: contenido actual de las cajas de texto del formato (lo que el
+ * técnico escribió o modificó en pantalla, puede diferir de lo guardado).
+ * La IA debe redactar en función de este contenido y de los datos del sistema.
+ */
+function bloqueContenidoFormulario(datos: Record<string, unknown>): string {
+  const c = datos.contenidoFormulario
+  if (!tieneContenido(c)) return ''
+  return `\n\nCONTENIDO ACTUAL DEL FORMATO (cajas de texto del formulario en pantalla; prevalece sobre lo guardado):\n${JSON.stringify(c, null, 1)}\nRedacta el texto solicitado EN FUNCIÓN de este contenido y en coherencia con los datos del sistema: no lo contradigas, no repitas frases literales, complétalo y dale forma técnica. Si una caja está vacía, apóyate solo en los datos.`
 }
 
 export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): { sistema: string; usuario: string; json: boolean } {
@@ -130,6 +153,11 @@ export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): {
 
   if (tipo.startsWith('f3_') && atleta) {
     const campo = CAMPOS_F3[tipo]
+    const form = (datos.contenidoFormulario ?? {}) as Record<string, unknown>
+    // secciones del F3 ya redactadas en pantalla (sin horario ni porcentajes, que van aparte)
+    const seccionesEscritas = Object.fromEntries(
+      Object.entries(form).filter(([k, v]) => !['horario', 'asistencia', 'cumplimiento'].includes(k) && typeof v === 'string' && v.trim() !== ''),
+    )
     const resumen = {
       Deportista: `${atleta.nombre} (${atleta.sexo}, categoría ${atleta.categoria}, ${atleta.edad} años)`,
       Deporte: `${atleta.deporte} — prueba: ${atleta.prueba} — nivel ${atleta.nivelTecnico} (${atleta.modalidad})`,
@@ -139,10 +167,11 @@ export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): {
       'Cumplimiento del plan %': atleta.cumplimiento ?? 'no registrado',
       'Resultados del periodo': atleta.resultados,
       'Mejores marcas previas': atleta.mejoresAnteriores ?? [],
+      ...(Object.keys(seccionesEscritas).length ? { 'Otras secciones ya redactadas en el formato': seccionesEscritas } : {}),
     }
     return {
       sistema: 'Redactas secciones del FORMATO AT-F3 (informe técnico mensual del deportista).',
-      usuario: `Datos: ${JSON.stringify(resumen, null, 1)}\n\nRedacta la sección "${campo.titulo}" del informe del periodo. ${campo.instruccion} Extensión: ${campo.ext}. Devuelve SOLO el texto de la sección, sin título.`,
+      usuario: `Datos: ${JSON.stringify(resumen, null, 1)}${bloqueContenidoFormulario(datos)}\n\nRedacta la sección "${campo.titulo}" del informe del periodo. ${campo.instruccion} Extensión: ${campo.ext}. Devuelve SOLO el texto de la sección, sin título.`,
       json: false,
     }
   }
@@ -150,7 +179,7 @@ export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): {
   if (tipo === 'f1_textos') {
     return {
       sistema: 'Redactas las secciones narrativas del FORMATO AT-F1 (informe mensual del área técnica JUT del CAR).',
-      usuario: `Datos consolidados del mes: ${JSON.stringify(datos, null, 1)}\n\nRedacta en JSON válido (sin markdown) con estas claves: valoracionTecnica, dificultades, valoracionMedica, profilactico, balanceNutricional, funcionamientoCar, aspectosCar, otrosAspectos. Cada valor: párrafo técnico institucional de 2–5 frases, coherente con los datos (no inventes nombres ni lesiones específicas; si no hay datos, redacta en términos generales prudentes).`,
+      usuario: `Datos consolidados del mes: ${JSON.stringify(datos, null, 1)}${bloqueContenidoFormulario(datos)}\n\nRedacta en JSON válido (sin markdown) con estas claves: valoracionTecnica, dificultades, valoracionMedica, profilactico, balanceNutricional, funcionamientoCar, aspectosCar, otrosAspectos. Cada valor: párrafo técnico institucional de 2–5 frases, coherente con los datos del mes y con las observaciones por deportista y las matrículas del formulario (no inventes nombres ni lesiones específicas; si no hay datos, redacta en términos generales prudentes).`,
       json: true,
     }
   }
@@ -158,7 +187,7 @@ export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): {
   if (tipo === 'f8') {
     return {
       sistema: 'Elaboras el PLAN DE TRABAJO MENSUAL del Jefe de Unidad Técnica (FORMATO AT-F8) del CAR Cusco.',
-      usuario: `Datos: ${JSON.stringify(datos, null, 1)}\n\nGenera el plan mensual de trabajo técnico. Devuelve JSON válido (sin markdown): {"actividades": [{"actividad": "...", "fecha": "DD/MM/AAAA", "hora": "HH:MM", "lugar": "...", "observaciones": "..."}]} con 8 actividades técnicas realistas y coherentes con el calendario del mes (evaluaciones, revisión de planes, controles de topes, reuniones técnicas, capacitación, visitas técnicas, evaluación final), usando fechas dentro del mes indicado y lugares del CAR Cusco.`,
+      usuario: `Datos: ${JSON.stringify(datos, null, 1)}${bloqueContenidoFormulario(datos)}\n\nGenera el plan mensual de trabajo técnico. Devuelve JSON válido (sin markdown): {"actividades": [{"actividad": "...", "fecha": "DD/MM/AAAA", "hora": "HH:MM", "lugar": "...", "observaciones": "..."}]}. Cada actividad debe estar relacionada con las pruebas, categorías y competencias reales de los deportistas del centro (evaluaciones y controles de sus pruebas, revisión de planes de entrenamiento, controles de topes, reuniones técnicas, capacitación, visitas técnicas, evaluación final), usando fechas dentro del mes indicado y lugares del CAR Cusco. Si el formulario ya tiene actividades escritas, genera actividades COMPLEMENTARIAS que no las dupliquen (el sistema conservará las escritas y añadirá estas).`,
       json: true,
     }
   }
@@ -166,7 +195,7 @@ export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): {
   if (tipo === 'f9') {
     return {
       sistema: 'Redactas el FORMATO AT-F9 (informe de cumplimiento del Jefe de Unidad Técnica sobre el plan del mes anterior).',
-      usuario: `Datos del periodo evaluado: ${JSON.stringify(datos, null, 1)}\n\nRedacta en JSON válido (sin markdown) con las claves: evaluacionCumplimiento, dificultades, resenaRevision, resumenDificultades, analisisObjetivos, otrosInteres. Cada valor: 2–5 frases técnicas coherentes con los porcentajes y datos entregados; las dificultades deben incluir un aspecto de alimentación y otro operativo en términos generales prudentes.`,
+      usuario: `Datos del periodo evaluado: ${JSON.stringify(datos, null, 1)}${bloqueContenidoFormulario(datos)}\n\nRedacta en JSON válido (sin markdown) con las claves: evaluacionCumplimiento, dificultades, resenaRevision, resumenDificultades, analisisObjetivos, otrosInteres. Cada valor: 2–5 frases técnicas coherentes con los porcentajes, las tareas registradas, las visitas y los datos entregados; las dificultades deben incluir un aspecto de alimentación y otro operativo en términos generales prudentes. Si una caja del formato ya tiene texto, el nuevo texto debe ser consistente con él.`,
       json: true,
     }
   }
@@ -182,7 +211,7 @@ export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): {
   if (tipo === 'ficha_informe' && atleta) {
     return {
       sistema: 'Elaboras informes técnicos integrales de deportistas (ficha 360°) para el CAR Cusco.',
-      usuario: `Ficha del deportista: ${JSON.stringify({ ...atleta, periodo }, null, 1)}\n\nRedacta un INFORME INTEGRAL DEL DEPORTISTA en texto plano con secciones: PERFIL DEL DEPORTISTA / ESTADO DE LA PREPARACIÓN / EVOLUCIÓN DE MARCAS (cita las marcas entregadas) / OBSERVACIONES TÉCNICAS / RECOMENDACIONES. Usa solo los datos entregados. 200–320 palabras.`,
+      usuario: `Ficha completa del deportista (perfil, resultados del mes e históricos, mejores marcas por periodo y programa de alimentación): ${JSON.stringify({ ...atleta, periodo }, null, 1)}\n\nRedacta un INFORME INTEGRAL DEL DEPORTISTA en texto plano con secciones: PERFIL DEL DEPORTISTA / ESTADO DE LA PREPARACIÓN / EVOLUCIÓN DE MARCAS (cita las marcas y competencias entregadas, del mes e históricas) / OBSERVACIONES TÉCNICAS / RECOMENDACIONES. Usa solo los datos entregados. 200–320 palabras.`,
       json: false,
     }
   }
