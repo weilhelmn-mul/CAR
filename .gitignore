@@ -75,3 +75,4 @@ examples/
 scripts/*
 !scripts/subir-firestore.py
 mini-services/
+.pgdata/
