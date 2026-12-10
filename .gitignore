@@ -76,3 +76,6 @@ scripts/*
 !scripts/subir-firestore.py
 mini-services/
 .pgdata/
+
+# Token de Vercel para despliegues (nunca en git)
+infra/.vercel-token
