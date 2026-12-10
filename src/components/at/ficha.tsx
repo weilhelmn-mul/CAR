@@ -6,10 +6,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Plus, Trash2, Copy, Utensils, Trophy, CalendarDays } from 'lucide-react'
+import { Plus, Trash2, Pencil, X, Copy, Utensils, Trophy, CalendarDays } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
 import { api, cuerpoIA, BotonesExportar, BotonIA, TituloSeccion, BadgeCat, estadoAval } from './ui-at'
-import { fmtFecha } from '@/lib/periodos'
+import { fmtFecha, marcaTexto, parseMarca } from '@/lib/periodos'
 
 type Dep = {
   id: number; apellidoPaterno: string; apellidoMaterno: string; nombres: string; dni: string; sexo: string
@@ -25,16 +25,22 @@ type Estad = { mejores: { prueba: string; marca: string; fecha: string; competen
 
 const nuevoRes = { fecha: new Date().toISOString().slice(0, 10), competencia: 'CONTROL TÉCNICO INTERNO', prueba: '', marcaValor: '', unidad: 'seg', puesto: '', sede: 'PISTA ATLÉTICA CAR CUSCO', nivel: 'CONTROL INTERNO' }
 
+// Etiquetas y ejemplos de la casilla de marca según la unidad elegida
+const ayudaMarca = (unidad: string) => unidad === 'seg'
+  ? { etiqueta: 'Marca (tiempo)', ejemplo: '11.25 · 23:45.67 · 1:01:23.45', placeholder: 'ej. 23:45.67' }
+  : { etiqueta: 'Marca (distancia)', ejemplo: 'metros, ej. 7.12', placeholder: 'ej. 7.12' }
+
 export default function Ficha360({ depId, onClose }: { depId: number | null; onClose: () => void }) {
   const [dep, setDep] = useState<Dep | null>(null)
   const [mejores, setMejores] = useState<Record<string, Estad['mejores']>>({})
   const [formRes, setFormRes] = useState({ ...nuevoRes, prueba: '' })
+  const [idEditando, setIdEditando] = useState<number | null>(null)
   const [guardandoRes, setGuardandoRes] = useState(false)
   const [informe, setInforme] = useState('')
   const [cargandoIA, setCargandoIA] = useState(false)
 
   useEffect(() => {
-    if (!depId) { setDep(null); setMejores({}); setInforme(''); setFormRes({ ...nuevoRes, prueba: '' }); return }
+    if (!depId) { setDep(null); setMejores({}); setInforme(''); setFormRes({ ...nuevoRes, prueba: '' }); setIdEditando(null); return }
     api<Dep>(`/api/deportistas/${depId}`).then((d) => {
       setDep(d)
       setFormRes((f) => ({ ...f, prueba: d.prueba ?? '' }))
@@ -55,15 +61,42 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
     catch (e) { toast({ title: 'Error', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }
   }
 
+  const editarRes = (r: Dep['resultados'][number]) => {
+    setIdEditando(r.id)
+    setFormRes({
+      fecha: String(r.fecha).slice(0, 10),
+      competencia: r.competencia,
+      prueba: r.prueba,
+      marcaValor: r.unidad === 'm' ? r.marcaValor.toFixed(2) : marcaTexto(r.marcaValor, 'seg'),
+      unidad: r.unidad === 'm' ? 'm' : 'seg',
+      puesto: r.puesto != null ? String(r.puesto) : '',
+      sede: r.sede ?? 'PISTA ATLÉTICA CAR CUSCO',
+      nivel: r.nivel ?? 'CONTROL INTERNO',
+    })
+  }
+
+  const cancelarEdicion = () => {
+    setIdEditando(null)
+    setFormRes({ ...nuevoRes, prueba: dep?.prueba ?? '' })
+  }
+
   const guardarRes = async () => {
-    if (!formRes.prueba || !formRes.marcaValor) {
-      toast({ title: 'Faltan datos', description: 'Indica la prueba y la marca numérica (ej. 11.25 o 7.12).', variant: 'destructive' })
+    const p = parseMarca(formRes.marcaValor, formRes.unidad)
+    if (!formRes.prueba || !p.ok) {
+      toast({ title: 'Faltan datos', description: p.error ?? 'Indica la prueba y la marca (ej. 11.25, 23:45.67, 1:01:23.45 o 7.12 m).', variant: 'destructive' })
       return
     }
     setGuardandoRes(true)
     try {
-      await api('/api/resultados', { method: 'POST', body: JSON.stringify({ ...formRes, deportistaId: depId, marcaValor: Number(formRes.marcaValor) }) })
-      toast({ title: 'Resultado registrado' })
+      const cuerpo = { ...formRes, deportistaId: depId, marcaValor: p.valor }
+      if (idEditando) {
+        await api('/api/resultados', { method: 'PUT', body: JSON.stringify({ ...cuerpo, id: idEditando }) })
+        toast({ title: 'Resultado actualizado' })
+      } else {
+        await api('/api/resultados', { method: 'POST', body: JSON.stringify(cuerpo) })
+        toast({ title: 'Resultado registrado' })
+      }
+      setIdEditando(null)
       setFormRes({ ...nuevoRes, prueba: dep?.prueba ?? '' })
       setDep(await api<Dep>(`/api/deportistas/${depId}`))
     } catch (e) {
@@ -163,17 +196,30 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
                 <div>
                   <TituloSeccion>Historial de resultados</TituloSeccion>
                   <div className="mb-3 grid gap-2 rounded-lg border bg-slate-50 p-3 sm:grid-cols-4">
+                    <div className="sm:col-span-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5">
+                      <p className="text-xs font-semibold text-amber-800">{idEditando ? `Editando el resultado N° ${idEditando} — al guardar se reemplazan sus datos` : 'Nuevo registro: la marca acepta horas, minutos, segundos y centésimas'}</p>
+                      {idEditando && <Button size="sm" variant="ghost" className="h-7 text-xs text-slate-600" onClick={cancelarEdicion}><X className="h-3.5 w-3.5" /> Cancelar edición</Button>}
+                    </div>
                     <label className="text-xs font-medium text-slate-600">Fecha
                       <Input type="date" className="h-8" value={formRes.fecha} onChange={(e) => setFormRes((f) => ({ ...f, fecha: e.target.value }))} /></label>
                     <label className="text-xs font-medium text-slate-600">Competencia
                       <Input className="h-8" value={formRes.competencia} onChange={(e) => setFormRes((f) => ({ ...f, competencia: e.target.value }))} /></label>
                     <label className="text-xs font-medium text-slate-600">Prueba
                       <Input className="h-8" value={formRes.prueba} onChange={(e) => setFormRes((f) => ({ ...f, prueba: e.target.value }))} /></label>
-                    <label className="text-xs font-medium text-slate-600">Marca (número)
-                      <Input className="h-8" value={formRes.marcaValor} onChange={(e) => setFormRes((f) => ({ ...f, marcaValor: e.target.value }))} /></label>
+                    <label className="text-xs font-medium text-slate-600">{ayudaMarca(formRes.unidad).etiqueta}
+                      <Input className="h-8" value={formRes.marcaValor} placeholder={ayudaMarca(formRes.unidad).placeholder} onChange={(e) => setFormRes((f) => ({ ...f, marcaValor: e.target.value }))} />
+                      {(() => {
+                        const t = formRes.marcaValor?.trim()
+                        if (!t) return <p className="pt-0.5 text-[11px] text-slate-400">Acepta: {ayudaMarca(formRes.unidad).ejemplo}</p>
+                        const p = parseMarca(t, formRes.unidad)
+                        return p.ok
+                          ? <p className="pt-0.5 text-[11px] font-semibold text-green-700">= {marcaTexto(p.valor, formRes.unidad)} {formRes.unidad === 'seg' ? `(≈ ${p.valor} s)` : ''}</p>
+                          : <p className="pt-0.5 text-[11px] font-semibold text-red-600">{p.error}</p>
+                      })()}
+                    </label>
                     <label className="text-xs font-medium text-slate-600">Unidad
                       <select className="h-8 w-full rounded-md border bg-white px-2 text-sm" value={formRes.unidad} onChange={(e) => setFormRes((f) => ({ ...f, unidad: e.target.value }))}>
-                        <option value="seg">seg (tiempo)</option><option value="m">metros (concursos)</option>
+                        <option value="seg">Tiempo (hh:mm:ss.cc)</option><option value="m">Distancia (metros)</option>
                       </select></label>
                     <label className="text-xs font-medium text-slate-600">Puesto
                       <Input type="number" className="h-8" value={formRes.puesto} onChange={(e) => setFormRes((f) => ({ ...f, puesto: e.target.value }))} /></label>
@@ -181,10 +227,13 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
                       <select className="h-8 w-full rounded-md border bg-white px-2 text-sm" value={formRes.nivel} onChange={(e) => setFormRes((f) => ({ ...f, nivel: e.target.value }))}>
                         {['CONTROL INTERNO', 'DEPARTAMENTAL', 'REGIONAL', 'NACIONAL', 'INTERNACIONAL'].map((n) => <option key={n} value={n}>{n}</option>)}
                       </select></label>
-                    <div className="flex items-end">
-                      <Button size="sm" className="w-full bg-red-800 hover:bg-red-900" disabled={guardandoRes} onClick={guardarRes}>
-                        <Plus className="h-4 w-4" /> Agregar
+                    <label className="text-xs font-medium text-slate-600">Sede
+                      <Input className="h-8" value={formRes.sede} onChange={(e) => setFormRes((f) => ({ ...f, sede: e.target.value }))} /></label>
+                    <div className="flex items-end gap-1.5">
+                      <Button size="sm" className="flex-1 bg-red-800 hover:bg-red-900" disabled={guardandoRes} onClick={guardarRes}>
+                        {idEditando ? (<><Pencil className="h-4 w-4" /> Guardar cambios</>) : (<><Plus className="h-4 w-4" /> Agregar</>)}
                       </Button>
+                      {idEditando && <Button size="sm" variant="outline" disabled={guardandoRes} onClick={cancelarEdicion}>Cancelar</Button>}
                     </div>
                   </div>
                   <div className="max-h-72 overflow-y-auto rounded-lg border">
@@ -195,7 +244,7 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
                         <TableHead className="text-red-900">Prueba</TableHead>
                         <TableHead className="text-red-900">Marca</TableHead>
                         <TableHead className="text-red-900">Nivel</TableHead>
-                        <TableHead className="w-10" />
+                        <TableHead className="w-20">Acciones</TableHead>
                       </TableRow></TableHeader>
                       <TableBody>
                         {dep.resultados.length === 0 && <TableRow><TableCell colSpan={6} className="py-6 text-center text-sm text-slate-500">Sin resultados registrados</TableCell></TableRow>}
@@ -206,7 +255,12 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
                             <TableCell className="text-sm">{r.prueba}</TableCell>
                             <TableCell className="text-sm font-bold">{r.marca || '—'}</TableCell>
                             <TableCell className="text-xs">{r.nivel}</TableCell>
-                            <TableCell><Button size="sm" variant="ghost" className="text-red-600" onClick={() => eliminarRes(r.id)}><Trash2 className="h-4 w-4" /></Button></TableCell>
+                            <TableCell>
+                              <div className="flex gap-1">
+                                <Button size="sm" variant="ghost" className="h-8 w-8 p-0 text-slate-600" title="Editar este resultado" onClick={() => editarRes(r)}><Pencil className="h-4 w-4" /></Button>
+                                <Button size="sm" variant="ghost" className="h-8 w-8 p-0 text-red-600" title="Eliminar este resultado" onClick={() => eliminarRes(r.id)}><Trash2 className="h-4 w-4" /></Button>
+                              </div>
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>

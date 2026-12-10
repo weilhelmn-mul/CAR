@@ -89,17 +89,73 @@ export function fmtFechaCorta(d: Date | string): string {
   return `${String(dt.getUTCDate()).padStart(2, '0')}/${String(dt.getUTCMonth() + 1).padStart(2, '0')}`
 }
 
-/** marca legible: seg → "11.21" o "2:28.0"; metros → "7.12" */
+/** marca legible: seg → "11.25" | "2:28.35" | "1:01:23.45"; metros → "7.12 m" */
 export function marcaTexto(valor: number, unidad: string): string {
   if (unidad === 'seg') {
-    if (valor >= 60) {
-      const m = Math.floor(valor / 60)
-      const s = valor - m * 60
-      return `${m}:${s.toFixed(1).padStart(4, '0')}`
+    const v = Math.max(0, valor)
+    if (v >= 3600) {
+      const h = Math.floor(v / 3600)
+      const m = Math.floor((v - h * 3600) / 60)
+      const s = v - h * 3600 - m * 60
+      return `${h}:${String(m).padStart(2, '0')}:${s.toFixed(2).padStart(5, '0')}`
     }
-    return valor.toFixed(2)
+    if (v >= 60) {
+      const m = Math.floor(v / 60)
+      const s = v - m * 60
+      return `${m}:${s.toFixed(2).padStart(5, '0')}`
+    }
+    return v.toFixed(2)
   }
   return `${valor.toFixed(2)} m`
+}
+
+/** limpia sufijos comunes que el usuario puede pegar: "7.12 m", "12.35 metros", "11.25 s", "1:23.45 seg" */
+function limpiarEntradaMarca(entrada: string): string {
+  return String(entrada ?? '')
+    .trim()
+    .replace(',', '.')
+    .replace(/\s*(metros?|mts?|m|segundos?|seg|s)\.?$/i, '')
+    .replace(/\s+/g, '')
+}
+
+/**
+ * Convierte lo escrito por el usuario en el valor numérico de la marca (segundos con
+ * centésimas o metros). Acepta:
+ *  · tiempo:  "11.25" | "11,25" | "82.5" (segundos sueltos) | "23:45.67" | "75:23.45"
+ *    (minutos sobre la hora, convención atlética) | "1:23:45.67" (h:mm:ss.cc)
+ *  · distancia: "7.12" | "7,12" | "7.12 m" (metros)
+ * Devuelve { ok, valor } o { ok: false, error } con un mensaje claro en español.
+ */
+export function parseMarca(entrada: string, unidad: string): { ok: boolean; valor: number; error?: string } {
+  const ERROR_TIEMPO = 'Formato de tiempo no válido (ej. 11.25, 23:45.67 o 1:23:45.67)'
+  const limpio = limpiarEntradaMarca(entrada)
+  if (!limpio) return { ok: false, valor: 0, error: 'Escribe la marca (ej. 11.25, 23:45.67 o 1:23:45.67)' }
+  if (unidad !== 'seg') {
+    const v = Number(limpio)
+    if (!Number.isFinite(v) || v <= 0) return { ok: false, valor: 0, error: 'Distancia no válida (ej. 7.12 m)' }
+    return { ok: true, valor: Math.round(v * 100) / 100 }
+  }
+  const partes = limpio.split(':')
+  if (partes.length > 3 || partes.some((p) => p === '')) return { ok: false, valor: 0, error: ERROR_TIEMPO }
+  let seg = 0
+  for (let i = 0; i < partes.length; i++) {
+    const p = Number(partes[i])
+    if (!Number.isFinite(p)) return { ok: false, valor: 0, error: ERROR_TIEMPO }
+    const esUltimo = i === partes.length - 1
+    if (!esUltimo) {
+      // bloques de horas y minutos: enteros ≥ 0. En h:mm:ss los minutos no pasan de 59;
+      // en mm:ss los minutos pueden ser 60 o más (convención atlética, ej. "75:23.45")
+      if (!Number.isInteger(p) || p < 0) return { ok: false, valor: 0, error: ERROR_TIEMPO }
+      if (partes.length === 3 && i === 1 && p > 59) return { ok: false, valor: 0, error: 'Minutos fuera de rango (0–59) en formato h:mm:ss' }
+    } else if (partes.length > 1 && (p < 0 || p >= 60)) {
+      return { ok: false, valor: 0, error: 'Los segundos deben estar entre 0 y 59.99' }
+    } else if (p < 0) {
+      return { ok: false, valor: 0, error: 'Los segundos no pueden ser negativos' }
+    }
+    seg = seg * 60 + p
+  }
+  if (seg <= 0) return { ok: false, valor: 0, error: 'La marca debe ser mayor a 0' }
+  return { ok: true, valor: Math.round(seg * 100) / 100 }
 }
 
 export function nombreCompleto(d: { apellidoPaterno: string; apellidoMaterno: string; nombres: string }): string {
