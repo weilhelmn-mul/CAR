@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { esErrorCuota, respuestaErrorDB } from '@/lib/errores-db'
 import { marcaTexto, parseMarca } from '@/lib/periodos'
 
 // Validación compartida de POST y PUT.
@@ -50,7 +51,8 @@ export async function POST(req: NextRequest) {
     if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 })
     const creado = await db.resultado.create({ data: { ...v.datos, deportistaId: Number(b.deportistaId) } })
     return NextResponse.json(creado)
-  } catch {
+  } catch (e) {
+    if (esErrorCuota(e)) return respuestaErrorDB(e)
     return NextResponse.json({ error: 'No se pudo registrar el resultado' }, { status: 400 })
   }
 }
@@ -67,7 +69,8 @@ export async function PUT(req: NextRequest) {
     if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 })
     const actualizado = await db.resultado.update({ where: { id }, data: v.datos })
     return NextResponse.json(actualizado)
-  } catch {
+  } catch (e) {
+    if (esErrorCuota(e)) return respuestaErrorDB(e)
     return NextResponse.json({ error: 'No se pudo actualizar el resultado' }, { status: 400 })
   }
 }

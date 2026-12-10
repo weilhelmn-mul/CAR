@@ -198,12 +198,20 @@ export function calcularEdad(fechaNacimiento: string | Date | null | undefined):
 export function useDeportistas() {
   const [lista, setLista] = useState<Deportista[]>([])
   const [cargando, setCargando] = useState(true)
+  const [error, setError] = useState('')
   const recargar = async () => {
     setCargando(true)
-    try { setLista(await api<Deportista[]>('/api/deportistas')) } finally { setCargando(false) }
+    try {
+      setLista(await api<Deportista[]>('/api/deportistas'))
+      setError('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Error al cargar los deportistas')
+    } finally {
+      setCargando(false)
+    }
   }
   useEffect(() => { recargar() }, [])
-  return { lista, cargando, recargar, setLista }
+  return { lista, cargando, error, recargar, setLista }
 }
 
 export const nombreCompletoUI = (d: Pick<Deportista, 'apellidoPaterno' | 'apellidoMaterno' | 'nombres'>) =>

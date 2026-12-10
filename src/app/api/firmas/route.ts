@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { respuestaErrorDB } from '@/lib/errores-db'
 
 const FORMATOS_VALIDOS = ['F1', 'F3', 'F8', 'F9']
 
 // GET: lista de firmas registradas
 export async function GET() {
-  const lista = await db.firma.findMany({ orderBy: { clave: 'asc' } })
-  return NextResponse.json(lista)
+  try {
+    const lista = await db.firma.findMany({ orderBy: { clave: 'asc' } })
+    return NextResponse.json(lista)
+  } catch (e) {
+    return respuestaErrorDB(e)
+  }
 }
 
 // POST: guarda/actualiza una firma (upsert por clave).
@@ -43,8 +48,8 @@ export async function POST(req: NextRequest) {
       create: { clave, nombre, cargo, imagen, activo, formatos },
     })
     return NextResponse.json(guardada)
-  } catch {
-    return NextResponse.json({ error: 'Error al guardar la firma' }, { status: 500 })
+  } catch (e) {
+    return respuestaErrorDB(e)
   }
 }
 

@@ -11,7 +11,26 @@
 import { PrismaClient } from '@prisma/client'
 import { getApps, initializeApp, cert, type App } from 'firebase-admin/app'
 import { getFirestore, type Firestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore'
-import { marcarCambioDatos } from './version-datos'
+import { marcarCambioDatos, generacionDatos } from './version-datos'
+
+// ----------------------------------------------------------------------------
+// Caché de lecturas Firestore (protege la cuota diaria gratuita: 50 000 lecturas)
+// Cada consulta guardada se reutiliza mientras no haya escrituras (generación)
+// y no caduque por tiempo. Cualquier create/update/delete invalida todo al
+// instante porque la generación cambia, así que los datos mostrados siguen
+// siendo los recién guardados.
+// ----------------------------------------------------------------------------
+const TTL_CACHE_MS = 10 * 60 * 1000
+const cacheLecturas = new Map<string, { gen: number; t: number; valor: unknown }>()
+
+async function lecturaCacheada<T>(clave: string, consulta: () => Promise<T>): Promise<T> {
+  const gen = generacionDatos()
+  const c = cacheLecturas.get(clave)
+  if (c && c.gen === gen && Date.now() - c.t < TTL_CACHE_MS) return c.valor as T
+  const valor = await consulta()
+  cacheLecturas.set(clave, { gen, t: Date.now(), valor })
+  return valor
+}
 
 const MODO = (process.env.DATA_BACKEND ?? 'prisma').toLowerCase() === 'firestore' ? 'firestore' : 'prisma'
 
@@ -219,21 +238,30 @@ async function buscarDoc(fs: Firestore, modelo: string, donde: Where): Promise<Q
     return snap.exists ? (snap as QueryDocumentSnapshot) : null
   }
   if (donde.clave !== undefined) {
-    const q = await col.where('clave', '==', donde.clave).limit(1).get()
-    return q.docs[0] ?? null
+    const fila = await lecturaCacheada(`busq:${modelo}:clave:${donde.clave}`, async () => {
+      const q = await col.where('clave', '==', donde.clave).limit(1).get()
+      return q.docs[0] ?? null
+    })
+    return fila as QueryDocumentSnapshot | null
   }
   if (donde.periodo !== undefined) {
-    const q = await col.where('periodo', '==', donde.periodo).limit(1).get()
-    return q.docs[0] ?? null
+    const fila = await lecturaCacheada(`busq:${modelo}:periodo:${donde.periodo}`, async () => {
+      const q = await col.where('periodo', '==', donde.periodo).limit(1).get()
+      return q.docs[0] ?? null
+    })
+    return fila as QueryDocumentSnapshot | null
   }
   if (donde.deportistaId_periodo !== undefined) {
     const cp = donde.deportistaId_periodo as Where
-    const q = await col
-      .where('deportistaId', '==', Number(cp.deportistaId))
-      .where('periodo', '==', cp.periodo)
-      .limit(1)
-      .get()
-    return q.docs[0] ?? null
+    const fila = await lecturaCacheada(`busq:${modelo}:dp:${cp.deportistaId}:${cp.periodo}`, async () => {
+      const q = await col
+        .where('deportistaId', '==', Number(cp.deportistaId))
+        .where('periodo', '==', cp.periodo)
+        .limit(1)
+        .get()
+      return q.docs[0] ?? null
+    })
+    return fila as QueryDocumentSnapshot | null
   }
   throw new Error(`Criterio de búsqueda no soportado en ${modelo}`)
 }
@@ -243,7 +271,7 @@ async function conRelaciones(fs: Firestore, modelo: string, lista: Fila[], inclu
   for (const [campo, opciones] of Object.entries(include)) {
     // include: { deportista: true } en resultados → adjunta el deportista completo
     if (modelo === 'resultado' && campo === 'deportista') {
-      const deps = await fs.collection('deportistas').get()
+      const deps = await lecturaCacheada(`col:deportistas`, () => fs.collection('deportistas').get())
       const mapa = new Map<number, Fila>(deps.docs.map((d) => [Number(d.id), decode('deportista', d)]))
       for (const fila of lista) fila.deportista = mapa.get(Number(fila.deportistaId)) ?? null
       continue
@@ -251,10 +279,13 @@ async function conRelaciones(fs: Firestore, modelo: string, lista: Fila[], inclu
     const rel = RELACIONES[modelo]?.find((r) => r.campo === campo)
     if (!rel) continue
     for (const fila of lista) {
-      const q = await fs.collection(COLECCIONES[rel.modelo]).where(rel.fk, '==', fila.id).get()
-      const regs = q.docs.map((d) => decode(rel.modelo, d))
-      ordenar(regs, [[rel.ordenPor, 'desc']])
-      fila[campo] = regs
+      const regs = await lecturaCacheada(`rel:${rel.modelo}:${rel.fk}:${fila.id}`, async () => {
+        const q = await fs.collection(COLECCIONES[rel.modelo]).where(rel.fk, '==', fila.id).get()
+        return q.docs.map((d) => decode(rel.modelo, d))
+      })
+      const copia = (regs as Fila[]).slice()
+      ordenar(copia, [[rel.ordenPor, 'desc']])
+      fila[campo] = copia
     }
   }
 }
@@ -264,7 +295,7 @@ function crearModelo(modelo: string) {
     async findMany({ where, orderBy, include, select }: Where = {}): Promise<Fila[]> {
       void select
       const fs = firestore()
-      const docs = await fs.collection(COLECCIONES[modelo]).get()
+      const docs = await lecturaCacheada(`col:${modelo}`, () => fs.collection(COLECCIONES[modelo]).get())
       let lista = docs.docs.map((d) => decode(modelo, d))
       lista = lista.filter((f) => cumple(f, where))
       ordenar(lista, orderBy)

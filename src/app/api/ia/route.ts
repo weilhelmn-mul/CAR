@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { esErrorCuota, respuestaErrorDB } from '@/lib/errores-db'
 import { pedirTexto, pedirJSON, construirPrompt, type ContextoAtleta, type TipoIA } from '@/lib/ia'
 import { rangoPeriodo, marcaTexto, nombreCompleto, MESES_ES, type TipoPeriodo } from '@/lib/periodos'
 import { calcularEstadisticas } from '@/lib/analisis'
@@ -178,6 +179,7 @@ export async function POST(req: NextRequest) {
     const { sistema, usuario } = construirPrompt('chat', { mensaje: String(b.mensaje ?? ''), contexto: b.contexto ?? null })
     return NextResponse.json({ texto: await pedirTexto(sistema, usuario, modeloSel) })
   } catch (e) {
+    if (esErrorCuota(e)) return respuestaErrorDB(e)
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Error del asistente IA' }, { status: 500 })
   }
 }

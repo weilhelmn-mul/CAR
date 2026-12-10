@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { calcularEstadisticas } from '@/lib/analisis'
+import { respuestaErrorDB } from '@/lib/errores-db'
 import type { TipoPeriodo } from '@/lib/periodos'
 
 const TIPOS: TipoPeriodo[] = ['MENSUAL', 'BIMESTRAL', 'TRIMESTRAL', 'ANUAL']
@@ -26,6 +27,6 @@ export async function GET(req: NextRequest) {
     const ag = await calcularEstadisticas(tipo, ref, dep ? Number(dep) : undefined)
     return NextResponse.json(ag)
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message : 'Error de cálculo' }, { status: 500 })
+    return respuestaErrorDB(e)
   }
 }

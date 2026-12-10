@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { analisisRendimiento, resumenRendimiento } from '@/lib/rendimiento'
+import { esErrorCuota, respuestaErrorDB } from '@/lib/errores-db'
 
 // GET /api/rendimiento?depId=X                      → pruebas y años disponibles
 // GET /api/rendimiento?depId=X&prueba=Y&anio=Z      → análisis técnico completo
@@ -13,6 +14,7 @@ export async function GET(req: NextRequest) {
     if (!prueba) return NextResponse.json(await resumenRendimiento(depId))
     return NextResponse.json(await analisisRendimiento(depId, prueba, anio))
   } catch (e) {
+    if (esErrorCuota(e)) return respuestaErrorDB(e)
     return NextResponse.json({ error: e instanceof Error ? e.message : 'Error de análisis' }, { status: 400 })
   }
 }

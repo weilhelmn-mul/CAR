@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
 import { db } from '@/lib/db'
+import { respuestaErrorDB } from '@/lib/errores-db'
 import {
   exportSeguro, exportAlimentacion, exportF3, exportF1, exportF8, exportF9,
   exportAnalisis, exportFicha, exportRendimiento, type DatosF1, type FichaData,
@@ -152,7 +153,7 @@ export async function GET(req: NextRequest) {
     return respuesta(xlsx!, 'xlsx', nombre)
   } catch (e) {
     console.error('EXPORT ERROR', e)
-    return Response.json({ error: e instanceof Error ? e.message : 'Error de exportación' }, { status: 500 })
+    return respuestaErrorDB(e)
   }
 }
 

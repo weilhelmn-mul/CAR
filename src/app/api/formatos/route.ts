@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { respuestaErrorDB } from '@/lib/errores-db'
 import { HORARIO_DEFAULT } from '@/lib/periodos'
 
 // ============ FORMATOS F1 / F8 / F9 ============
@@ -16,6 +17,14 @@ function matriculasBase(categoriaCounts: Map<string, { damas: number; varones: n
 }
 
 export async function GET(req: NextRequest) {
+  try {
+    return await leerFormatos(req)
+  } catch (e) {
+    return respuestaErrorDB(e)
+  }
+}
+
+async function leerFormatos(req: NextRequest): Promise<NextResponse> {
   const { searchParams } = new URL(req.url)
   const f = searchParams.get('f')
   const periodo = searchParams.get('periodo') ?? ''
@@ -83,6 +92,14 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  try {
+    return await guardarFormato(req)
+  } catch (e) {
+    return respuestaErrorDB(e)
+  }
+}
+
+async function guardarFormato(req: NextRequest): Promise<NextResponse> {
   const b = await req.json()
   const f = b.f, periodo = b.periodo
   if (!f || !periodo) return NextResponse.json({ error: 'Faltan datos' }, { status: 400 })

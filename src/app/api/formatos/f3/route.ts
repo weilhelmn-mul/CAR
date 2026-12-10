@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { respuestaErrorDB } from '@/lib/errores-db'
 import { HORARIO_DEFAULT } from '@/lib/periodos'
 
 // ============ AT-F3 por deportista y periodo ============
@@ -9,8 +10,12 @@ export async function GET(req: NextRequest) {
   const deportistaId = Number(searchParams.get('deportistaId'))
   const periodo = searchParams.get('periodo') ?? ''
   if (!deportistaId || !periodo) return NextResponse.json({ error: 'Faltan datos' }, { status: 400 })
-  const rec = await db.formatoF3.findUnique({ where: { deportistaId_periodo: { deportistaId, periodo } } })
-  return NextResponse.json(rec ?? { deportistaId, periodo, objetivos: '', horario: HORARIO_DEFAULT, asistencia: null, cumplimiento: null, testControles: '', detallePreparacion: '', competencias: '', cumplimientoObjetivos: '', evaluacionGeneral: '', observaciones: '' })
+  try {
+    const rec = await db.formatoF3.findUnique({ where: { deportistaId_periodo: { deportistaId, periodo } } })
+    return NextResponse.json(rec ?? { deportistaId, periodo, objetivos: '', horario: HORARIO_DEFAULT, asistencia: null, cumplimiento: null, testControles: '', detallePreparacion: '', competencias: '', cumplimientoObjetivos: '', evaluacionGeneral: '', observaciones: '' })
+  } catch (e) {
+    return respuestaErrorDB(e)
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -24,10 +29,14 @@ export async function POST(req: NextRequest) {
     competencias: b.competencias ?? null, cumplimientoObjetivos: b.cumplimientoObjetivos ?? null,
     evaluacionGeneral: b.evaluacionGeneral ?? null, observaciones: b.observaciones ?? null,
   }
-  const rec = await db.formatoF3.upsert({
-    where: { deportistaId_periodo: { deportistaId: Number(b.deportistaId), periodo: String(b.periodo) } },
-    create: { deportistaId: Number(b.deportistaId), periodo: String(b.periodo), ...data },
-    update: data,
-  })
-  return NextResponse.json(rec)
+  try {
+    const rec = await db.formatoF3.upsert({
+      where: { deportistaId_periodo: { deportistaId: Number(b.deportistaId), periodo: String(b.periodo) } },
+      create: { deportistaId: Number(b.deportistaId), periodo: String(b.periodo), ...data },
+      update: data,
+    })
+    return NextResponse.json(rec)
+  } catch (e) {
+    return respuestaErrorDB(e)
+  }
 }

@@ -57,7 +57,7 @@ const ETIQUETA_EXTRA: Record<string, string> = { nombres: 'Apellidos y nombres' 
 const etiquetaDe = (k: string) => COLUMNAS.find((c) => c.key === k)?.etiqueta ?? ETIQUETA_EXTRA[k] ?? k
 
 export default function Deportistas({ depIdFicha, setDepIdFicha }: { depIdFicha: number | null; setDepIdFicha: (v: number | null) => void }) {
-  const { lista, cargando, recargar } = useDeportistas()
+  const { lista, cargando, error, recargar } = useDeportistas()
   const [q, setQ] = useState('')
   const [fCategoria, setFCategoria] = useState('todas')
   const [fSexo, setFSexo] = useState('todos')
@@ -404,6 +404,16 @@ export default function Deportistas({ depIdFicha, setDepIdFicha }: { depIdFicha:
         <span>Mostrando <b className="text-slate-700">{filtrados.length}</b> de {lista.length} deportistas</span>
         {orden && <span>Ordenado por <b className="text-slate-700">{etiquetaDe(orden.key)}</b> ({orden.dir === 'asc' ? 'ascendente' : 'descendente'})</span>}
       </div>
+
+      {error && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-semibold">No se pudieron cargar los deportistas</p>
+          <p className="mt-1 whitespace-pre-line">{error}</p>
+          <button className="mt-2 rounded-md border border-amber-400 bg-white px-3 py-1 text-xs font-semibold hover:bg-amber-100" onClick={() => recargar()}>
+            Reintentar
+          </button>
+        </div>
+      )}
 
       {/* ===== TABLA COMPACTA — tablet y desktop ===== */}
       <div className="hidden overflow-x-auto rounded-xl border bg-white shadow-sm md:block">

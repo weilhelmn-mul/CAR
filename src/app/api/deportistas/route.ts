@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { respuestaErrorDB } from '@/lib/errores-db'
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
@@ -20,8 +21,12 @@ export async function GET(req: NextRequest) {
       { nombres: { contains: q } }, { dni: { contains: q } },
     ]
   }
-  const lista = await db.deportista.findMany({ where: donde, orderBy: [{ activo: 'desc' }, { orden: 'asc' }] })
-  return NextResponse.json(lista)
+  try {
+    const lista = await db.deportista.findMany({ where: donde, orderBy: [{ activo: 'desc' }, { orden: 'asc' }] })
+    return NextResponse.json(lista)
+  } catch (e) {
+    return respuestaErrorDB(e)
+  }
 }
 
 export async function POST(req: NextRequest) {
