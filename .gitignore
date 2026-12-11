@@ -79,3 +79,7 @@ mini-services/
 
 # Token de Vercel para despliegues (nunca en git)
 infra/.vercel-token
+
+# claves locales (no rastreadas)
+scripts/.neon-api-key
+scripts/*.cjs
