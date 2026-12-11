@@ -1,4 +1,4 @@
-// Conecta el proyecto Vercel car-w66y a Firebase (Firestore) y re-despliega.
+// Conecta el proyecto Vercel car-pink-mu a Firebase (Firestore) y re-despliega.
 // Uso: node infra/conectar-firebase.cjs [--sin-desplegar]
 // Token: env VERCEL_TOKEN o infra/.vercel-token (no rastreado).
 // Cuenta de servicio: upload/car-cusco-firebase-adminsdk-fbsvc-be26391d48.json.
@@ -34,10 +34,10 @@ async function main() {
   if (r.status === 403) {
     const j = await r.json().catch(() => ({}));
     console.log('Token SIN acceso al proyecto (scope actual:',
-      j?.error?.scope || 'desconocido', '). Se necesita un token nuevo de la cuenta donde vive car-w66y.');
+      j?.error?.scope || 'desconocido', '). Se necesita un token nuevo de la cuenta donde vive car-pink-mu.');
     process.exit(2);
   }
-  if (r.status === 404) { console.log('El proyecto car-w66y NO existe en este scope: hay que recrearlo o ubicar su scope real.'); process.exit(3); }
+  if (r.status === 404) { console.log('El proyecto car-pink-mu NO existe en este scope: hay que recrearlo o ubicar su scope real.'); process.exit(3); }
   if (r.status !== 200) { console.log('Respuesta inesperada:', r.status); process.exit(4); }
 
   // 2. subir/actualizar variables (upsert por clave)
