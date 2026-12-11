@@ -2,11 +2,10 @@
 
 // FORMATO AT-F1 — informe mensual consolidado del CAR (con IA para secciones narrativas)
 import { useEffect, useState } from 'react'
-import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Save, Table2 } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
-import { api, cuerpoIA, SelectorMes, BotonesExportar, BotonIA, etiquetaMes, TituloSeccion } from './ui-at'
+import { api, cuerpoIA, SelectorMes, BotonesExportar, BotonIA, etiquetaMes, TituloSeccion, Kpi } from './ui-at'
 
 type Matricula = { cat: string; retiros: number; ingresos: number; damas: number; varones: number; total: number; sesiones: number; manana: string; tarde: string }
 type Fila = { deportistaId: number; nombre: string; deporte: string; nivel: string; asistencia: number | null; cumplimiento: number | null; observaciones: string }
@@ -19,6 +18,8 @@ export default function FormatoF1() {
   const [textos, setTextos] = useState<Textos>({})
   const [cargando, setCargando] = useState(false)
   const [iaCargando, setIaCargando] = useState(false)
+  const [obsCargando, setObsCargando] = useState(false)
+  const [secCargando, setSecCargando] = useState('')
 
   const cargar = async () => {
     setCargando(true)
@@ -42,16 +43,13 @@ export default function FormatoF1() {
   const generarTextos = async () => {
     setIaCargando(true)
     try {
-      const f3s = filas.filter((f) => f.asistencia != null)
-      const prom = (arr: (number | null)[]) => arr.length ? Math.round((arr.reduce<number>((a, x) => a + (x ?? 0), 0) / arr.length) * 10) / 10 : null
       const r = await api<{ json: Record<string, string> }>('/api/ia', {
         method: 'POST',
         body: cuerpoIA({
           tipo: 'f1_textos', periodo: mes,
           deportistas: filas.length,
-          asistenciaPromedio: prom(f3s.map((f) => f.asistencia)),
+          asistenciaPromedio: prom(filas.map((f) => f.asistencia)),
           cumplimientoPromedio: prom(filas.map((f) => f.cumplimiento)),
-          mejoresMarcas: filas.length,
           // contenido actual del formato: matrículas editadas, filas por deportista
           // (con observaciones escritas) y secciones ya redactadas
           contenidoFormulario: { matriculas, filas, textos },
@@ -74,7 +72,41 @@ export default function FormatoF1() {
     ['otrosAspectos', 'IV-II Otros aspectos de interés'],
   ]
 
+  // redacta con IA las observaciones técnicas de la sección II.I (una por deportista)
+  const generarObservaciones = async () => {
+    setObsCargando(true)
+    try {
+      const r = await api<{ json: { observaciones?: { id: number | string; texto: string }[] } }>('/api/ia', {
+        method: 'POST',
+        body: cuerpoIA({ tipo: 'f1_observaciones', periodo: mes, contenidoFormulario: { filas } }),
+      })
+      const mapa = new Map<number, string>((r.json.observaciones ?? []).map((o) => [Number(o.id), String(o.texto ?? '')]))
+      setFilas((fs) => fs.map((f) => (mapa.get(f.deportistaId) ? { ...f, observaciones: mapa.get(f.deportistaId) ?? f.observaciones } : f)))
+      toast({ title: 'Observaciones de la sección II.I redactadas con IA' })
+    } catch (e) { toast({ title: 'IA no disponible', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }
+    finally { setObsCargando(false) }
+  }
+
+  // redacta con IA una sección narrativa concreta del informe
+  const generarSeccion = async (k: string) => {
+    setSecCargando(k)
+    try {
+      const r = await api<{ texto: string }>('/api/ia', {
+        method: 'POST',
+        body: cuerpoIA({ tipo: 'f1_seccion', seccion: k, periodo: mes, contenidoFormulario: { matriculas, filas, textos } }),
+      })
+      setTextos((t) => ({ ...t, [k]: r.texto }))
+      toast({ title: 'Sección redactada con IA' })
+    } catch (e) { toast({ title: 'IA no disponible', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }
+    finally { setSecCargando('') }
+  }
+
   const setMat = (i: number, k: keyof Matricula, v: string) => setMatriculas((ms) => ms.map((m, j) => j === i ? { ...m, [k]: k === 'cat' ? v : (k === 'manana' || k === 'tarde' ? v : Number(v) || 0), total: k === 'damas' || k === 'varones' ? (k === 'damas' ? Number(v) || 0 : m.varones) + (k === 'varones' ? Number(v) || 0 : m.damas) : m.total } : m))
+
+  const prom = (arr: (number | null)[]) => {
+    const xs = arr.filter((x): x is number => x != null)
+    return xs.length ? Math.round((xs.reduce((a, x) => a + x, 0) / xs.length) * 10) / 10 : null
+  }
 
   return (
     <div className="space-y-4">
@@ -90,6 +122,12 @@ export default function FormatoF1() {
 
       {cargando ? <div className="rounded-xl border bg-white p-10 text-center text-sm text-slate-500">Cargando…</div> : (
         <>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Kpi titulo="Deportistas" valor={filas.length} />
+            <Kpi titulo="Asistencia promedio" valor={`${prom(filas.map((f) => f.asistencia)) ?? '—'} %`} />
+            <Kpi titulo="Cumplimiento promedio" valor={`${prom(filas.map((f) => f.cumplimiento)) ?? '—'} %`} />
+          </div>
+
           <div className="rounded-xl border bg-white p-3 shadow-sm">
             <TituloSeccion>I. Comportamiento de las matrículas (editable)</TituloSeccion>
             <div className="overflow-x-auto">
@@ -117,8 +155,10 @@ export default function FormatoF1() {
           </div>
 
           <div className="rounded-xl border bg-white p-3 shadow-sm">
-            <TituloSeccion>II.I Cumplimiento de los planes de entrenamiento (por deportista)</TituloSeccion>
-            <p className="mb-2 text-xs text-slate-500">Los porcentajes se toman del AT-F3 de cada deportista; puede ajustarlos y redactar las observaciones aquí.</p>
+            <TituloSeccion accion={
+              <BotonIA onClick={generarObservaciones} cargando={obsCargando}>Redactar observaciones (IA)</BotonIA>
+            }>II.I Cumplimiento de los planes de entrenamiento (por deportista)</TituloSeccion>
+            <p className="mb-2 text-xs text-slate-500">Los porcentajes se toman del AT-F3 de cada deportista; puede ajustarlos y redactar las observaciones aquí (o generarlas todas con el botón IA).</p>
             <div className="max-h-96 overflow-y-auto">
               <table className="w-full text-xs">
                 <thead><tr className="bg-red-50">
@@ -146,9 +186,7 @@ export default function FormatoF1() {
               <div key={k} className="rounded-xl border bg-white p-3 shadow-sm">
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <p className="text-xs font-bold uppercase text-red-900">{lbl}</p>
-                  <BotonIA cargando={false} onClick={() => {
-                    if (!textos[k]) toast({ title: 'Sugerencia', description: 'Use "Redactar secciones con IA" para generar todas las secciones de una vez.' })
-                  }} />
+                  <BotonIA cargando={secCargando === k} onClick={() => generarSeccion(k)} />
                 </div>
                 <textarea className="min-h-20 w-full rounded-md border border-slate-300 p-2 text-sm" rows={4} value={textos[k] ?? ''} onChange={(e) => setTextos((t) => ({ ...t, [k]: e.target.value }))} />
               </div>

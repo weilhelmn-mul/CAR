@@ -88,16 +88,57 @@ export async function pedirTexto(sistemaExtra: string, usuario: string, modeloSo
   return quitarCercas(contenido)
 }
 
+function intentarParsear<T>(t: string): T | null {
+  try { return JSON.parse(t) as T } catch { return null }
+}
+
+/**
+ * Escapa caracteres de control (saltos de línea, tabuladores…) que quedan
+ * LITERALES dentro de las cadenas de un texto JSON. Algunos modelos los emiten
+ * así y JSON.parse falla con "Bad control character in string literal".
+ * Recorre el texto distinguiendo si está dentro de una cadena (entre comillas).
+ */
+function sanearJson(texto: string): string {
+  let out = ''
+  let enCadena = false
+  let escape = false
+  for (const ch of texto) {
+    if (enCadena) {
+      if (escape) { out += ch; escape = false; continue }
+      if (ch === '\\') { out += ch; escape = true; continue }
+      if (ch === '"') { enCadena = false; out += ch; continue }
+      if (ch === '\n') { out += '\\n'; continue }
+      if (ch === '\r') continue // CRLF → solo \n
+      if (ch === '\t') { out += '\\t'; continue }
+      const c = ch.codePointAt(0) ?? 0
+      if (c < 32) { out += ' '; continue }
+      out += ch
+      continue
+    }
+    if (ch === '"') enCadena = true
+    out += ch
+  }
+  return out
+}
+
 export async function pedirJSON<T>(sistemaExtra: string, usuario: string, modeloSolicitado?: string): Promise<T> {
   const texto = await pedirTexto(sistemaExtra, usuario, modeloSolicitado)
-  try {
-    return JSON.parse(quitarCercas(texto)) as T
-  } catch {
-    // último intento: extraer el primer bloque {...} o [...]
-    const m = texto.match(/[[{][\s\S]*[\]}]/)
-    if (m) return JSON.parse(m[0]) as T
-    throw new Error('La IA no devolvió JSON válido')
+  const limpio = quitarCercas(texto)
+  // 1) tal cual
+  const d1 = intentarParsear<T>(limpio)
+  if (d1 !== null) return d1
+  // 2) primer bloque {...} / [...] (con o sin saneo de control chars)
+  const m = limpio.match(/[[{][\s\S]*[\]}]/)
+  if (m) {
+    const d2 = intentarParsear<T>(m[0])
+    if (d2 !== null) return d2
+    const d3 = intentarParsear<T>(sanearJson(m[0]))
+    if (d3 !== null) return d3
   }
+  // 3) texto completo saneado
+  const d4 = intentarParsear<T>(sanearJson(limpio))
+  if (d4 !== null) return d4
+  throw new Error('La IA no devolvió JSON válido')
 }
 
 // ---------- Constructores de prompts por tipo ----------
@@ -113,7 +154,7 @@ export type ContextoAtleta = {
 export type TipoIA =
   | 'f3_objetivos' | 'f3_testControles' | 'f3_detallePreparacion' | 'f3_competencias'
   | 'f3_cumplimientoObjetivos' | 'f3_evaluacionGeneral'
-  | 'f1_textos' | 'f8' | 'f9'
+  | 'f1_textos' | 'f1_seccion' | 'f1_observaciones' | 'f8' | 'f9'
   | 'informe_analisis' | 'ficha_informe' | 'chat'
 
 const CAMPOS_F3: Record<string, { titulo: string; instruccion: string; ext: string }> = {
@@ -180,6 +221,24 @@ export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): {
     return {
       sistema: 'Redactas las secciones narrativas del FORMATO AT-F1 (informe mensual del área técnica JUT del CAR).',
       usuario: `Datos consolidados del mes: ${JSON.stringify(datos, null, 1)}${bloqueContenidoFormulario(datos)}\n\nRedacta en JSON válido (sin markdown) con estas claves: valoracionTecnica, dificultades, valoracionMedica, profilactico, balanceNutricional, funcionamientoCar, aspectosCar, otrosAspectos. Cada valor: párrafo técnico institucional de 2–5 frases, coherente con los datos del mes y con las observaciones por deportista y las matrículas del formulario (no inventes nombres ni lesiones específicas; si no hay datos, redacta en términos generales prudentes).`,
+      json: true,
+    }
+  }
+
+  if (tipo === 'f1_seccion') {
+    const titulo = String(datos.seccionTitulo ?? 'la sección solicitada')
+    const instruccion = String(datos.seccionInstruccion ?? '')
+    return {
+      sistema: 'Redactas una sección narrativa del FORMATO AT-F1 (informe mensual consolidado del área técnica JUT del CAR Cusco).',
+      usuario: `Datos consolidados del mes: ${JSON.stringify(datos, null, 1)}${bloqueContenidoFormulario(datos)}\n\nRedacta SOLO la sección "${titulo}" del informe del periodo${instruccion ? `: ${instruccion}` : ''}. Párrafo técnico institucional de 2–5 frases, coherente con los datos del mes, las matrículas, las observaciones por deportista y las demás secciones ya redactadas del formulario (no las contradigas, no repitas frases literales). Devuelve únicamente el texto de la sección, sin títulos ni markdown.`,
+      json: false,
+    }
+  }
+
+  if (tipo === 'f1_observaciones') {
+    return {
+      sistema: 'Redactas la sección II.I "Cumplimiento de los planes de entrenamiento (por deportista)" del FORMATO AT-F1 (informe mensual consolidado del CAR Cusco).',
+      usuario: `Lista de deportistas del centro con sus datos del periodo: ${JSON.stringify(datos.deportistas ?? datos, null, 1)}${bloqueContenidoFormulario(datos)}\n\nRedacta las "RESULTADOS Y OBSERVACIONES TÉCNICAS" de CADA deportista de la lista: 1–3 frases técnicas que evalúen el cumplimiento del plan de entrenamiento a partir de su porcentaje de asistencia y de cumplimiento del plan, su deporte/prueba, nivel técnico y los resultados registrados en el periodo. Si el deportista ya tiene observaciones escritas en el formulario, mantenlas como base y complétalas sin contradecirlas; si faltan porcentajes, redacta en términos generales prudentes sin inventar cifras. Devuelve JSON válido (sin markdown) con esta forma exacta: {"observaciones": [{"id": <deportistaId numérico>, "texto": "..."}]} con UNA entrada por CADA deportista entregado.`,
       json: true,
     }
   }

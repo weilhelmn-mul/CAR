@@ -33,6 +33,35 @@ function fechaIso(d: unknown): string | null {
   return isNaN(dt.getTime()) ? null : dt.toISOString().slice(0, 10)
 }
 
+// Secciones narrativas del AT-F1 que se pueden redactar una por una con IA
+const SECCIONES_F1: Record<string, { titulo: string; instruccion: string }> = {
+  valoracionTecnica: { titulo: 'II-II Valoración de la participación en test/controles/topes/competencias', instruccion: 'Valora la participación y los resultados en test, controles, topes y competencias del mes usando las mejores marcas registradas y las observaciones por deportista del formulario.' },
+  dificultades: { titulo: 'II-III Principales dificultades en el cumplimiento de los planes', instruccion: 'Describe las principales dificultades observadas en el cumplimiento de los planes de entrenamiento (asistencia, cumplimiento del plan, escenarios, salud) en términos generales prudentes, sin inventar casos individuales.' },
+  valoracionMedica: { titulo: 'III Valoración médica', instruccion: 'Redacta la valoración médica general del periodo (estado de salud, controles médicos deportivos) sin inventar diagnósticos ni nombres; usa solo los indicios del formulario.' },
+  profilactico: { titulo: 'III-I Cumplimiento del plan profiláctico / tratamientos', instruccion: 'Evalúa el cumplimiento del plan profiláctico y de tratamientos del periodo en términos generales, sin inventar lesiones ni tratamientos específicos.' },
+  balanceNutricional: { titulo: 'III-II Comportamiento del balance nutricional en K/calorías', instruccion: 'Describe el comportamiento del balance nutricional en kilocalorías del servicio de alimentación del CAR en el mes, en términos generales prudentes.' },
+  funcionamientoCar: { titulo: 'IV Valoración del funcionamiento del CAR', instruccion: 'Valora el funcionamiento general del CAR Cusco en el periodo (organización, horarios, servicios, acompañamiento técnico).' },
+  aspectosCar: { titulo: 'IV-I Aspectos negativos y principales logros del CAR', instruccion: 'Enumera en prosa los aspectos negativos y los principales logros del CAR en el mes, apoyándote en los datos y observaciones del formulario.' },
+  otrosAspectos: { titulo: 'IV-II Otros aspectos de interés', instruccion: 'Redacta otros aspectos de interés del periodo que no encajen en las secciones anteriores, en coherencia con el resto del informe.' },
+}
+
+/** Datos consolidados del mes que alimentan la redacción de las secciones del AT-F1 (compartido por f1_textos y f1_seccion) */
+async function datosConsolidadosF1(refMes: string, etiqueta: string) {
+  const r = rangoPeriodo('MENSUAL', refMes)
+  const deps = await db.deportista.findMany({ where: { activo: true, retirado: false } })
+  const f3s = await db.formatoF3.findMany({ where: { periodo: refMes } })
+  const asis = f3s.filter((x) => x.asistencia != null), cum = f3s.filter((x) => x.cumplimiento != null)
+  const estad = await calcularEstadisticas('MENSUAL', refMes)
+  return {
+    Mes: etiqueta, CAR: 'CUSCO',
+    Deportistas: deps.length,
+    Composicion: { porCategoria: estad.porCategoria, porSexo: estad.porSexo, porDeporte: estad.porDeporte },
+    AsistenciaPromedio: asis.length ? Math.round((asis.reduce((a, x) => a + (x.asistencia ?? 0), 0) / asis.length) * 10) / 10 : null,
+    CumplimientoPromedio: cum.length ? Math.round((cum.reduce((a, x) => a + (x.cumplimiento ?? 0), 0) / cum.length) * 10) / 10 : null,
+    MejoresMarcasDelMes: estad.mejores.map((x) => ({ nombre: x.nombre, prueba: x.prueba, marca: x.marca, mejora: x.mejora })),
+  }
+}
+
 async function contextoAtleta(depId: number, desde: Date, hasta: Date): Promise<ContextoAtleta | null> {
   const dep = await db.deportista.findUnique({ where: { id: depId } })
   if (!dep) return null
@@ -79,21 +108,50 @@ export async function POST(req: NextRequest) {
     }
 
     if (tipo === 'f1_textos') {
-      const r = rangoPeriodo('MENSUAL', refMes)
-      const deps = await db.deportista.findMany({ where: { activo: true, retirado: false } })
-      const f3s = await db.formatoF3.findMany({ where: { periodo: refMes } })
-      const asis = f3s.filter((x) => x.asistencia != null), cum = f3s.filter((x) => x.cumplimiento != null)
-      const estad = await calcularEstadisticas('MENSUAL', refMes)
-      const datos = {
-        Mes: etiqueta, CAR: 'CUSCO',
-        Deportistas: deps.length,
-        Composicion: { porCategoria: estad.porCategoria, porSexo: estad.porSexo, porDeporte: estad.porDeporte },
-        AsistenciaPromedio: asis.length ? Math.round((asis.reduce((a, x) => a + (x.asistencia ?? 0), 0) / asis.length) * 10) / 10 : null,
-        CumplimientoPromedio: cum.length ? Math.round((cum.reduce((a, x) => a + (x.cumplimiento ?? 0), 0) / cum.length) * 10) / 10 : null,
-        MejoresMarcasDelMes: estad.mejores.map((x) => ({ nombre: x.nombre, prueba: x.prueba, marca: x.marca, mejora: x.mejora })),
-      }
+      const datos = await datosConsolidadosF1(refMes, etiqueta)
       const { sistema, usuario } = construirPrompt('f1_textos', { ...datos, contenidoFormulario: b.contenidoFormulario ?? null })
       return NextResponse.json({ json: await pedirJSON<Record<string, string>>(sistema, usuario, modeloSel) })
+    }
+
+    if (tipo === 'f1_seccion') {
+      const sec = SECCIONES_F1[String(b.seccion ?? '')]
+      if (!sec) return NextResponse.json({ error: 'Sección no válida' }, { status: 400 })
+      const datos = await datosConsolidadosF1(refMes, etiqueta)
+      const { sistema, usuario } = construirPrompt('f1_seccion', {
+        ...datos, contenidoFormulario: b.contenidoFormulario ?? null,
+        seccionTitulo: sec.titulo, seccionInstruccion: sec.instruccion,
+      })
+      return NextResponse.json({ texto: await pedirTexto(sistema, usuario, modeloSel) })
+    }
+
+    if (tipo === 'f1_observaciones') {
+      const r = rangoPeriodo('MENSUAL', refMes)
+      const deps = await db.deportista.findMany({ where: { activo: true, retirado: false }, orderBy: { apellidoPaterno: 'asc' } })
+      const f3s = await db.formatoF3.findMany({ where: { periodo: refMes } })
+      const mapaF3 = new Map(f3s.map((x) => [x.deportistaId, x]))
+      const res = await db.resultado.findMany({ where: { fecha: { gte: r.desde, lt: r.hasta } }, orderBy: { fecha: 'asc' } })
+      const resultadosPorDep = new Map<number, string[]>()
+      res.forEach((x) => {
+        const lista = resultadosPorDep.get(x.deportistaId) ?? []
+        lista.push(`${fechaIso(x.fecha)} ${x.competencia} (${x.prueba}: ${x.marca || 'sin marca'})`)
+        resultadosPorDep.set(x.deportistaId, lista)
+      })
+      // lo que el técnico escribió AHORA en la tabla II.I prevalece sobre lo guardado
+      const form = (b.contenidoFormulario ?? {}) as { filas?: { deportistaId: number; asistencia: number | null; cumplimiento: number | null; observaciones: string }[] }
+      const filasForm = new Map((form.filas ?? []).map((f) => [Number(f.deportistaId), f]))
+      const deportistas = deps.map((d) => {
+        const f3 = mapaF3.get(d.id), fr = filasForm.get(d.id)
+        return {
+          id: d.id, nombre: nombreCompleto(d), deporte: d.deporte, prueba: d.prueba ?? '',
+          nivel: d.nivelTecnico, categoria: d.categoria, entrenador: d.entrenador ?? 'no asignado',
+          asistenciaPct: num(fr?.asistencia) ?? f3?.asistencia ?? null,
+          cumplimientoPct: num(fr?.cumplimiento) ?? f3?.cumplimiento ?? null,
+          observacionesActuales: fr?.observaciones ?? '',
+          resultadosDelPeriodo: resultadosPorDep.get(d.id) ?? [],
+        }
+      })
+      const { sistema, usuario } = construirPrompt('f1_observaciones', { periodoEtiqueta: etiqueta, deportistas, contenidoFormulario: form })
+      return NextResponse.json({ json: await pedirJSON<{ observaciones: { id: number; texto: string }[] }>(sistema, usuario, modeloSel) })
     }
 
     if (tipo === 'f8') {
