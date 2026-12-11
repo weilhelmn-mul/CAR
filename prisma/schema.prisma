@@ -50,8 +50,8 @@ model Resultado {
   fecha        DateTime
   competencia  String
   prueba       String
-  marca        String // representación textual "11.28" | "7.12"
-  marcaValor   Float // valor numérico para comparar
+  marca        String // representación textual "11.28" | "7.12" | "" (sin marca registrada)
+  marcaValor   Float? // valor numérico para comparar; null cuando la fila no tiene marca
   unidad       String // 'seg' (menor es mejor) | 'm' (mayor es mejor)
   puesto       Int?
   sede         String?

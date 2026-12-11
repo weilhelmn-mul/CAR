@@ -125,25 +125,37 @@ async function vaciar() {
   await prisma.deportista.deleteMany();
 }
 
+// campos del modelo según el DMMF de Prisma (fuente de verdad del esquema)
+const { Prisma } = require('@prisma/client');
+const CAMPOS_MODELO = {};
+for (const m of Prisma.dmmf.datamodel.models) {
+  CAMPOS_MODELO[m.name.toLowerCase()] = new Map(m.fields.filter((f) => f.kind === 'scalar').map((f) => [f.name, f.type]));
+}
+
 async function cargarModelo(nombre, filasFuente) {
-  const fechas = FECHAS_POR_MODELO[nombre] ?? [];
-  const booleanos = BOOLEANOS_DEFECTO[nombre] ?? {};
+  const campos = CAMPOS_MODELO[nombre.toLowerCase()];
+  if (!campos) throw new Error(`Modelo desconocido: ${nombre}`);
   const preparadas = filasFuente.map((f) => {
     const salida = {};
     for (const [k, v] of Object.entries(f)) {
-      if (fechas.includes(k)) salida[k] = aFecha(v);
-      else if (k in booleanos) salida[k] = aBool(v, booleanos[k]);
-      else salida[k] = v;
+      const tipo = campos.get(k);
+      if (!tipo) continue; // campo que no existe en el modelo (p. ej. createdAt extra en Firestore) → ignorar
+      if (v === null || v === undefined) { salida[k] = null; continue; }
+      if (tipo === 'DateTime') salida[k] = aFecha(v);
+      else if (tipo === 'Boolean') salida[k] = aBool(v, false);
+      else if (tipo === 'Json') salida[k] = aJson(v, v);
+      else if (tipo === 'Int' || tipo === 'Float') salida[k] = aNum(v);
+      else salida[k] = v; // String y demás pasan tal cual
     }
-    // campos Json específicos
-    if (nombre === 'formatoF8') salida.actividades = aJson(f.actividades, []);
-    if (nombre === 'formatoF1') { salida.matriculas = aJson(f.matriculas, []); salida.textos = aJson(f.textos, {}); salida.filas = aJson(f.filas, []); }
-    if (nombre === 'formatoF3') salida.horario = aJson(f.horario, null);
     return salida;
   });
   let contador = 0;
-  for (const datos of preparadas) {
-    contador += (await prisma[nombre].createMany({ data: [datos] })).count;
+  // inserción por lotes (Postgres admite ids explícitos en createMany);
+  // lotes de 200 filas para no exceder límites de parámetros por consulta
+  const LOTE = 200;
+  for (let i = 0; i < preparadas.length; i += LOTE) {
+    const bloque = preparadas.slice(i, i + LOTE);
+    if (bloque.length > 0) contador += (await prisma[nombre].createMany({ data: bloque })).count;
   }
   return contador;
 }
