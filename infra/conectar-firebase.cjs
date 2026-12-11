@@ -1,4 +1,5 @@
-// Conecta el proyecto Vercel car-pink-mu a Firebase (Firestore) y re-despliega.
+// Conecta el proyecto Vercel "car" a Firebase (Firestore) y re-despliega.
+// Producción: https://car-pink-mu.vercel.app/ (dominio del proyecto car).
 // Uso: node infra/conectar-firebase.cjs [--sin-desplegar]
 // Token: env VERCEL_TOKEN o infra/.vercel-token (no rastreado).
 // Cuenta de servicio: upload/car-cusco-firebase-adminsdk-fbsvc-be26391d48.json.
@@ -8,8 +9,8 @@ const path = require('path');
 
 const TOKEN = process.env.VERCEL_TOKEN
   || (() => { try { return fs.readFileSync(path.join(__dirname, '.vercel-token'), 'utf8').trim(); } catch { return ''; } })();
-const TEAM = 'team_y3hgiE456im6XyqepdACS5Dq';
-const PROYECTO = 'car-pink-mu';
+const TEAM = ''; // scope personal weilhelmns-projects: sin teamId
+const PROYECTO = 'car'; // nombre real del proyecto (car-pink-mu es su dominio de producción)
 const SIN_DESPLEGAR = process.argv.includes('--sin-desplegar');
 
 if (!TOKEN) { console.error('Falta VERCEL_TOKEN (entorno o infra/.vercel-token)'); process.exit(1); }
@@ -37,7 +38,7 @@ async function main() {
       j?.error?.scope || 'desconocido', '). Se necesita un token nuevo de la cuenta donde vive car-pink-mu.');
     process.exit(2);
   }
-  if (r.status === 404) { console.log('El proyecto car-pink-mu NO existe en este scope: hay que recrearlo o ubicar su scope real.'); process.exit(3); }
+  if (r.status === 404) { console.log('El proyecto car NO existe en este scope: hay que recrearlo o ubicar su scope real.'); process.exit(3); }
   if (r.status !== 200) { console.log('Respuesta inesperada:', r.status); process.exit(4); }
 
   // 2. subir/actualizar variables (upsert por clave)

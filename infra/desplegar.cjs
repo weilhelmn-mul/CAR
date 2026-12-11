@@ -7,14 +7,15 @@ const path = require('path');
 
 const TOKEN = process.env.VERCEL_TOKEN
   || (() => { try { return fs.readFileSync(path.join(__dirname, '.vercel-token'), 'utf8').trim(); } catch { return ''; } })();
-const TEAM = 'team_y3hgiE456im6XyqepdACS5Dq';
-const PROYECTO = 'car-pink-mu';
+const TEAM = ''; // scope personal weilhelmns-projects: sin teamId
+const PROYECTO = 'car'; // nombre real del proyecto (car-pink-mu es su dominio de producción)
 const REPO_ID = 1448538602;
 
 if (!TOKEN) { console.error('Falta VERCEL_TOKEN (entorno o infra/.vercel-token)'); process.exit(1); }
 
 async function main() {
-  const res = await fetch(`https://api.vercel.com/v13/deployments?teamId=${TEAM}&skipAutoDetectionConfirmation=1`, {
+  const TQ = TEAM ? `teamId=${TEAM}&` : '';
+  const res = await fetch(`https://api.vercel.com/v13/deployments?${TQ}skipAutoDetectionConfirmation=1`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -31,14 +32,14 @@ async function main() {
   // seguimiento hasta 10 minutos
   for (let i = 0; i < 60; i++) {
     await new Promise((r) => setTimeout(r, 10000));
-    const r2 = await fetch(`https://api.vercel.com/v13/deployments/${id}?teamId=${TEAM}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+    const r2 = await fetch(`https://api.vercel.com/v13/deployments/${id}?${TQ.replace(/[&]?$/, '')}${TQ ? '&' : ''}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
     const d2 = await r2.json();
     const estado = d2.readyState;
     const progreso = (d2.buildingAt ? 'building' : '') + (d2.aliasAssigned ? '+alias' : '');
     console.log(`[${i * 10}s] estado=${estado} ${progreso}`);
     if (estado === 'READY') { console.log('DESPLEGADO OK → https://car-pink-mu.vercel.app/'); process.exit(0); }
     if (estado === 'ERROR' || estado === 'CANCELED') {
-      const r3 = await fetch(`https://api.vercel.com/v2/deployments/${id}/events?build=1&limit=20&teamId=${TEAM}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
+      const r3 = await fetch(`https://api.vercel.com/v2/deployments/${id}/events?build=1&limit=20&${TQ.replace(/[&]?$/, '')}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
       const d3 = await r3.json().catch(() => ({}));
       const eventos = (d3 || []).map((e) => e.payload?.text || e.payload?.name || '').filter(Boolean).join('\n');
       console.log('EVENTOS DE BUILD (últimos):');
