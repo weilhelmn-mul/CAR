@@ -101,7 +101,7 @@ export async function armarConsolidadoF1(refMes: string): Promise<ConsolidadoF1>
     filas,
     textos: (rec?.textos as TextosF1 | undefined) ?? {},
     totalDeportistas: deps.length,
-    f3Registrados: f3s.filter((x) => x.asistencia != null || x.cumplimiento != null).length,
+    f3Registrados: f3Porcentajes.filter((x) => x.asistencia != null || x.cumplimiento != null).length,
     f3Porcentajes,
   }
 }
