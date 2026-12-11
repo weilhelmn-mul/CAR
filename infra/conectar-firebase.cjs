@@ -9,7 +9,7 @@ const path = require('path');
 const TOKEN = process.env.VERCEL_TOKEN
   || (() => { try { return fs.readFileSync(path.join(__dirname, '.vercel-token'), 'utf8').trim(); } catch { return ''; } })();
 const TEAM = 'team_y3hgiE456im6XyqepdACS5Dq';
-const PROYECTO = 'car-w66y';
+const PROYECTO = 'car-pink-mu';
 const SIN_DESPLEGAR = process.argv.includes('--sin-desplegar');
 
 if (!TOKEN) { console.error('Falta VERCEL_TOKEN (entorno o infra/.vercel-token)'); process.exit(1); }

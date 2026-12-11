@@ -8,7 +8,7 @@ const path = require('path');
 const TOKEN = process.env.VERCEL_TOKEN
   || (() => { try { return fs.readFileSync(path.join(__dirname, '.vercel-token'), 'utf8').trim(); } catch { return ''; } })();
 const TEAM = 'team_y3hgiE456im6XyqepdACS5Dq';
-const PROYECTO = 'car-w66y';
+const PROYECTO = 'car-pink-mu';
 const REPO_ID = 1448538602;
 
 if (!TOKEN) { console.error('Falta VERCEL_TOKEN (entorno o infra/.vercel-token)'); process.exit(1); }
@@ -36,7 +36,7 @@ async function main() {
     const estado = d2.readyState;
     const progreso = (d2.buildingAt ? 'building' : '') + (d2.aliasAssigned ? '+alias' : '');
     console.log(`[${i * 10}s] estado=${estado} ${progreso}`);
-    if (estado === 'READY') { console.log('DESPLEGADO OK → https://car-w66y.vercel.app/'); process.exit(0); }
+    if (estado === 'READY') { console.log('DESPLEGADO OK → https://car-pink-mu.vercel.app/'); process.exit(0); }
     if (estado === 'ERROR' || estado === 'CANCELED') {
       const r3 = await fetch(`https://api.vercel.com/v2/deployments/${id}/events?build=1&limit=20&teamId=${TEAM}`, { headers: { Authorization: `Bearer ${TOKEN}` } });
       const d3 = await r3.json().catch(() => ({}));
