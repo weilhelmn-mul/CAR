@@ -45,7 +45,10 @@ async function main() {
   for (const v of VARIABLES) {
     const cuerpo = { key: v.key, value: v.value, type: 'encrypted', target: v.target };
     let res = await fetch(`${BASE}/v10/projects/${PROYECTO}/env${qs}`, { method: 'POST', headers: H, body: JSON.stringify(cuerpo) });
-    if (res.status === 409) {
+    // Vercel responde 409 o 400 con código ENV_CONFLICT cuando la variable ya existe
+    const cuerpoRes = await res.json().catch(() => ({}));
+    const conflicto = res.status === 409 || (res.status === 400 && cuerpoRes?.error?.code === 'ENV_CONFLICT');
+    if (conflicto) {
       const lista = await fetch(`${BASE}/v9/projects/${PROYECTO}/env${qs}`, { headers: H }).then((x) => x.json());
       const existente = (lista.envs || []).find((e) => e.key === v.key);
       if (existente) {
