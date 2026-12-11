@@ -3,13 +3,15 @@
 // FORMATO AT-F1 — informe mensual consolidado del CAR (con IA para secciones narrativas)
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { Save, Table2 } from 'lucide-react'
+import { Save, Table2, RefreshCw } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
 import { api, cuerpoIA, SelectorMes, BotonesExportar, BotonIA, etiquetaMes, TituloSeccion, Kpi } from './ui-at'
 
 type Matricula = { cat: string; retiros: number; ingresos: number; damas: number; varones: number; total: number; sesiones: number; manana: string; tarde: string }
 type Fila = { deportistaId: number; nombre: string; deporte: string; nivel: string; asistencia: number | null; cumplimiento: number | null; observaciones: string }
 type Textos = Record<string, string>
+type PctF3 = { deportistaId: number; asistencia: number | null; cumplimiento: number | null }
+type RespF1 = { base: { matriculas: Matricula[]; filas: Fila[]; textos: Textos; totalDeportistas: number; f3Registrados: number; f3Porcentajes: PctF3[] } }
 
 export default function FormatoF1() {
   const [mes, setMes] = useState(new Date().toISOString().slice(0, 7))
@@ -20,18 +22,45 @@ export default function FormatoF1() {
   const [iaCargando, setIaCargando] = useState(false)
   const [obsCargando, setObsCargando] = useState(false)
   const [secCargando, setSecCargando] = useState('')
+  const [sincCargando, setSincCargando] = useState(false)
+  const [f3Info, setF3Info] = useState({ registrados: 0, total: 0 })
 
   const cargar = async () => {
     setCargando(true)
     try {
-      const r = await api<{ base: { matriculas: Matricula[]; filas: Fila[]; textos: Textos }; rec: { matriculas: Matricula[]; filas: Fila[]; textos: Textos } | null }>(`/api/formatos?f=f1&periodo=${mes}`)
-      setMatriculas(r.rec?.matriculas ?? r.base.matriculas)
-      setFilas(r.rec?.filas ?? r.base.filas)
-      setTextos(r.rec?.textos ?? {})
+      // el servidor entrega el informe ya mezclado: % del AT-F3 frescos + ajustes guardados
+      const r = await api<RespF1>(`/api/formatos?f=f1&periodo=${mes}`)
+      setMatriculas(r.base.matriculas)
+      setFilas(r.base.filas)
+      setTextos(r.base.textos)
+      setF3Info({ registrados: r.base.f3Registrados, total: r.base.totalDeportistas })
     } catch (e) { toast({ title: 'Error', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }
     finally { setCargando(false) }
   }
   useEffect(() => { cargar() }, [mes])
+
+  // rellena TODOS los % de la tabla II.I con los del AT-F3 del mes (fuente de verdad)
+  const tomarPorcentajesF3 = async () => {
+    setSincCargando(true)
+    try {
+      const r = await api<RespF1>(`/api/formatos?f=f1&periodo=${mes}`)
+      const mapa = new Map(r.base.f3Porcentajes.map((x) => [x.deportistaId, x]))
+      let conDatos = 0
+      setFilas((fs) => fs.map((f) => {
+        const p = mapa.get(f.deportistaId)
+        if (!p || (p.asistencia == null && p.cumplimiento == null)) return f
+        conDatos++
+        return { ...f, asistencia: p.asistencia, cumplimiento: p.cumplimiento }
+      }))
+      setF3Info({ registrados: r.base.f3Registrados, total: r.base.totalDeportistas })
+      toast({
+        title: conDatos ? `Porcentajes tomados del AT-F3 (${conDatos} de ${r.base.totalDeportistas})` : 'Sin AT-F3 con porcentajes este mes',
+        description: conDatos ? undefined : `No hay informes AT-F3 de ${etiquetaMes(mes)} con % registrados: llénelos en el módulo AT-F3 o escriba los % aquí.`,
+        variant: conDatos ? 'default' : 'destructive',
+      })
+    } catch (e) { toast({ title: 'Error', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }
+    finally { setSincCargando(false) }
+  }
 
   const guardar = async () => {
     try {
@@ -156,9 +185,24 @@ export default function FormatoF1() {
 
           <div className="rounded-xl border bg-white p-3 shadow-sm">
             <TituloSeccion accion={
-              <BotonIA onClick={generarObservaciones} cargando={obsCargando}>Redactar observaciones (IA)</BotonIA>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="outline" className="border-red-800 text-red-900 hover:bg-red-50" disabled={sincCargando || cargando} onClick={tomarPorcentajesF3}>
+                  <RefreshCw className={`h-4 w-4 ${sincCargando ? 'animate-spin' : ''}`} /> Tomar % del AT-F3
+                </Button>
+                <BotonIA onClick={generarObservaciones} cargando={obsCargando}>Redactar observaciones (IA)</BotonIA>
+              </div>
             }>II.I Cumplimiento de los planes de entrenamiento (por deportista)</TituloSeccion>
-            <p className="mb-2 text-xs text-slate-500">Los porcentajes se toman del AT-F3 de cada deportista; puede ajustarlos y redactar las observaciones aquí (o generarlas todas con el botón IA).</p>
+            <p className="mb-1 text-xs text-slate-500">
+              Los porcentajes se toman del AT-F3 de cada deportista; puede ajustarlos y redactar las observaciones aquí (o generarlas todas con el botón IA).
+              {' '}<span className={f3Info.registrados === 0 ? 'font-semibold text-red-700' : 'font-semibold text-slate-700'}>AT-F3 del mes: {f3Info.registrados} de {f3Info.total}.</span>
+            </p>
+            {f3Info.registrados < f3Info.total && (
+              <p className="mb-2 text-xs font-medium text-amber-700">
+                {f3Info.registrados === 0
+                  ? `No hay informes AT-F3 de ${etiquetaMes(mes)} con % registrados: los % llegan vacíos. Llene los AT-F3 del mes o escriba los % aquí.`
+                  : `Faltan ${f3Info.total - f3Info.registrados} deportistas por registrar su AT-F3 este mes.`}
+              </p>
+            )}
             <div className="max-h-96 overflow-y-auto">
               <table className="w-full text-xs">
                 <thead><tr className="bg-red-50">

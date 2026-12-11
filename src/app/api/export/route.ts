@@ -5,6 +5,7 @@ import {
   exportSeguro, exportAlimentacion, exportF3, exportF1, exportF8, exportF9,
   exportAnalisis, exportFicha, exportRendimiento, type DatosF1, type FichaData,
 } from '@/lib/excel'
+import { armarConsolidadoF1 } from '@/lib/f1-consolidado'
 import { xlsxAPdf } from '@/lib/pdf'
 import { calcularEstadisticas } from '@/lib/analisis'
 import { analisisRendimiento } from '@/lib/rendimiento'
@@ -158,42 +159,11 @@ export async function GET(req: NextRequest) {
 }
 
 async function armarF1(refMes: string): Promise<DatosF1> {
-  const deps = await db.deportista.findMany({ where: { activo: true, retirado: false }, orderBy: { orden: 'asc' } })
-  const f3s = await db.formatoF3.findMany({ where: { periodo: refMes } })
-  const mapaF3 = new Map(f3s.map((x) => [x.deportistaId, x]))
-  const [anio, mes] = refMes.split('-').map(Number)
-  const desde = new Date(Date.UTC(anio, mes - 1, 1)), hasta = new Date(Date.UTC(anio, mes, 1))
-  const catCounts = new Map<string, { damas: number; varones: number }>()
-  deps.forEach((d) => {
-    const c = catCounts.get(d.categoria) ?? { damas: 0, varones: 0 }
-    if (d.sexo === 'FEMENINO') c.damas++; else c.varones++
-    catCounts.set(d.categoria, c)
-  })
-  const ingresosPorCat = new Map<string, number>()
-  deps.forEach((d) => {
-    if (d.fechaIngreso && d.fechaIngreso >= desde && d.fechaIngreso < hasta) ingresosPorCat.set(d.categoria, (ingresosPorCat.get(d.categoria) ?? 0) + 1)
-  })
-  const rec = await db.formatoF1.findUnique({ where: { periodo: refMes } })
+  // misma fuente que la pantalla: % del AT-F3 frescos + ajustes guardados en el AT-F1
+  const c = await armarConsolidadoF1(refMes)
   return {
-    matriculas: ['U-18', 'U-20', 'U-23', 'MAY', 'JUV'].map((cat) => {
-      const c = catCounts.get(cat) ?? { damas: 0, varones: 0 }
-      const g = (rec?.matriculas as DatosF1['matriculas'] | undefined)?.find((x) => x.cat === cat)
-      return {
-        cat, retiros: g?.retiros ?? 0, ingresos: g?.ingresos ?? (ingresosPorCat.get(cat) ?? 0),
-        damas: c.damas, varones: c.varones, total: c.damas + c.varones,
-        sesiones: g?.sesiones ?? 20, manana: g?.manana ?? '7:00 - 9:00', tarde: g?.tarde ?? '16:00 - 18:00',
-      }
-    }),
-    filas: deps.map((d) => {
-      const f3 = mapaF3.get(d.id)
-      const g = (rec?.filas as DatosF1['filas'] | undefined)?.find((x) => x.deportistaId === d.id)
-      return {
-        deportistaId: d.id, nombre: nombreCompleto(d), deporte: d.deporte, nivel: d.nivelTecnico,
-        asistencia: g?.asistencia ?? f3?.asistencia ?? null,
-        cumplimiento: g?.cumplimiento ?? f3?.cumplimiento ?? null,
-        observaciones: g?.observaciones ?? ((f3?.competencias ?? f3?.evaluacionGeneral ?? '') || ''),
-      }
-    }),
-    textos: (rec?.textos as DatosF1['textos'] | undefined) ?? {},
+    matriculas: c.matriculas,
+    filas: c.filas.map((f) => ({ ...f, observaciones: f.observaciones || null })),
+    textos: c.textos as DatosF1['textos'],
   }
 }

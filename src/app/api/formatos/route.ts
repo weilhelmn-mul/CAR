@@ -1,20 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { respuestaErrorDB } from '@/lib/errores-db'
-import { HORARIO_DEFAULT } from '@/lib/periodos'
+import { armarConsolidadoF1 } from '@/lib/f1-consolidado'
 
 // ============ FORMATOS F1 / F8 / F9 ============
-
-function matriculasBase(categoriaCounts: Map<string, { damas: number; varones: number }>, ingresosPorCat: Map<string, number>) {
-  return ['U-18', 'U-20', 'U-23', 'MAY', 'JUV'].map((cat) => {
-    const c = categoriaCounts.get(cat) ?? { damas: 0, varones: 0 }
-    return {
-      cat, retiros: 0, ingresos: ingresosPorCat.get(cat) ?? 0,
-      damas: c.damas, varones: c.varones, total: c.damas + c.varones,
-      sesiones: 20, manana: '7:00 - 9:00', tarde: '16:00 - 18:00',
-    }
-  })
-}
 
 export async function GET(req: NextRequest) {
   try {
@@ -53,39 +42,10 @@ async function leerFormatos(req: NextRequest): Promise<NextResponse> {
   }
 
   if (f === 'f1') {
-    // datos base computados + registro guardado
-    const deps = await db.deportista.findMany({ where: { activo: true, retirado: false }, orderBy: { orden: 'asc' } })
-    const f3s = await db.formatoF3.findMany({ where: { periodo } })
-    const mapaF3 = new Map(f3s.map((x) => [x.deportistaId, x]))
-
-    const [anio, mes] = periodo.split('-').map(Number)
-    const desde = new Date(Date.UTC(anio, mes - 1, 1))
-    const hasta = new Date(Date.UTC(anio, mes, 1))
-    const catCounts = new Map<string, { damas: number; varones: number }>()
-    deps.forEach((d) => {
-      const c = catCounts.get(d.categoria) ?? { damas: 0, varones: 0 }
-      if (d.sexo === 'FEMENINO') c.damas++; else c.varones++
-      catCounts.set(d.categoria, c)
-    })
-    const ingresosPorCat = new Map<string, number>()
-    deps.forEach((d) => {
-      if (d.fechaIngreso && d.fechaIngreso >= desde && d.fechaIngreso < hasta) ingresosPorCat.set(d.categoria, (ingresosPorCat.get(d.categoria) ?? 0) + 1)
-    })
-
-    const filas = deps.map((d) => {
-      const f3 = mapaF3.get(d.id)
-      return {
-        deportistaId: d.id, nombre: `${d.apellidoPaterno} ${d.apellidoMaterno} ${d.nombres}`.replace(/\s+/g, ' ').trim(),
-        deporte: d.deporte, nivel: d.nivelTecnico,
-        asistencia: f3?.asistencia ?? null, cumplimiento: f3?.cumplimiento ?? null,
-        observaciones: (f3?.competencias ?? f3?.evaluacionGeneral ?? '') || '',
-      }
-    })
+    // informe consolidado del mes: % tomados del AT-F3 (frescos), ajustes guardados y textos del registro
+    const consolidado = await armarConsolidadoF1(periodo)
     const rec = await db.formatoF1.findUnique({ where: { periodo } })
-    return NextResponse.json({
-      base: { periodo, matriculas: matriculasBase(catCounts, ingresosPorCat), filas, textos: {} },
-      rec,
-    })
+    return NextResponse.json({ base: { periodo, ...consolidado }, rec })
   }
 
   return NextResponse.json({ error: 'Formato no válido' }, { status: 400 })
@@ -132,5 +92,3 @@ async function guardarFormato(req: NextRequest): Promise<NextResponse> {
   return NextResponse.json({ error: 'Formato no válido' }, { status: 400 })
 }
 
-// nota: HORARIO_DEFAULT se usa en /api/formatos/f3
-export const _h = HORARIO_DEFAULT
