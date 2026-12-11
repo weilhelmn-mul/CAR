@@ -94,23 +94,30 @@ export function TituloSeccion({ children, accion }: { children: React.ReactNode;
 
 export function BotonesExportar({ params, nombreBase }: { params: Record<string, string>; nombreBase: string }) {
   const [cargando, setCargando] = useState<'xlsx' | 'pdf' | null>(null)
+  const [error, setError] = useState('')
   const descargar1 = async (formato: 'xlsx' | 'pdf') => {
     setCargando(formato)
+    setError('')
     try {
       const qs = new URLSearchParams({ ...params, formato }).toString()
       await descargar(`/api/export?${qs}`, nombreBase + (formato === 'pdf' ? '.pdf' : '.xlsx'))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo generar el archivo')
     } finally {
       setCargando(null)
     }
   }
   return (
-    <div className="flex gap-2">
-      <Button size="sm" variant="outline" className="border-red-800 text-red-900 hover:bg-red-50" disabled={!!cargando} onClick={() => descargar1('xlsx')}>
-        {cargando === 'xlsx' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />} Excel
-      </Button>
-      <Button size="sm" variant="outline" className="border-red-800 text-red-900 hover:bg-red-50" disabled={!!cargando} onClick={() => descargar1('pdf')}>
-        {cargando === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} PDF
-      </Button>
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" className="border-red-800 text-red-900 hover:bg-red-50" disabled={!!cargando} onClick={() => descargar1('xlsx')}>
+          {cargando === 'xlsx' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />} Excel
+        </Button>
+        <Button size="sm" variant="outline" className="border-red-800 text-red-900 hover:bg-red-50" disabled={!!cargando} onClick={() => descargar1('pdf')}>
+          {cargando === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} PDF
+        </Button>
+      </div>
+      {error && <p className="max-w-xs text-right text-xs text-red-700">{error}</p>}
     </div>
   )
 }
