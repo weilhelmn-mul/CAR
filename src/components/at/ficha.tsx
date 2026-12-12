@@ -10,6 +10,7 @@ import { Plus, Trash2, Pencil, X, Copy, Utensils, Trophy, CalendarDays } from 'l
 import { toast } from '@/hooks/use-toast'
 import { api, cuerpoIA, BotonesExportar, BotonIA, TituloSeccion, BadgeCat, estadoAval } from './ui-at'
 import { fmtFecha, marcaTexto, parseMarca } from '@/lib/periodos'
+import { ESPECIALIDADES, pruebasDeEspecialidad, especialidadDe, unidadDe, normalizarPrueba, type Especialidad } from '@/lib/pruebas'
 
 type Dep = {
   id: number; apellidoPaterno: string; apellidoMaterno: string; nombres: string; dni: string; sexo: string
@@ -34,16 +35,25 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
   const [dep, setDep] = useState<Dep | null>(null)
   const [mejores, setMejores] = useState<Record<string, Estad['mejores']>>({})
   const [formRes, setFormRes] = useState({ ...nuevoRes, prueba: '' })
+  // especialidad elegida en el selector (catálogo de pruebas); 'OTRA' = texto libre
+  const [espRes, setEspRes] = useState('')
   const [idEditando, setIdEditando] = useState<number | null>(null)
   const [guardandoRes, setGuardandoRes] = useState(false)
   const [informe, setInforme] = useState('')
   const [cargandoIA, setCargandoIA] = useState(false)
 
+  // prueba preferente del deportista, ya estandarizada, y la especialidad a la que pertenece
+  const pruebaPreferente = dep?.prueba ? normalizarPrueba(dep.prueba) : ''
+  const espDePrueba = (p: string) => especialidadDe(p) ?? (p ? 'OTRA' : '')
+  const reponerForm = () => { setFormRes({ ...nuevoRes, prueba: pruebaPreferente }); setEspRes(espDePrueba(pruebaPreferente)) }
+
   useEffect(() => {
-    if (!depId) { setDep(null); setMejores({}); setInforme(''); setFormRes({ ...nuevoRes, prueba: '' }); setIdEditando(null); return }
+    if (!depId) { setDep(null); setMejores({}); setInforme(''); setFormRes({ ...nuevoRes, prueba: '' }); setEspRes(''); setIdEditando(null); return }
     api<Dep>(`/api/deportistas/${depId}`).then((d) => {
       setDep(d)
-      setFormRes((f) => ({ ...f, prueba: d.prueba ?? '' }))
+      const p = d.prueba ? normalizarPrueba(d.prueba) : ''
+      setFormRes((f) => ({ ...f, prueba: p }))
+      setEspRes(p ? (especialidadDe(p) ?? 'OTRA') : '')
       const ref = new Date().toISOString().slice(0, 7)
       const anio = ref.slice(0, 4)
       const tipos: [string, string][] = [['MENSUAL', ref], ['BIMESTRAL', ref], ['TRIMESTRAL', ref], ['ANUAL', anio]]
@@ -63,22 +73,21 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
 
   const editarRes = (r: Dep['resultados'][number]) => {
     setIdEditando(r.id)
+    const p = normalizarPrueba(r.prueba)
     setFormRes({
       fecha: String(r.fecha).slice(0, 10),
       competencia: r.competencia,
-      prueba: r.prueba,
+      prueba: p,
       marcaValor: r.unidad === 'm' ? r.marcaValor.toFixed(2) : marcaTexto(r.marcaValor, 'seg'),
       unidad: r.unidad === 'm' ? 'm' : 'seg',
       puesto: r.puesto != null ? String(r.puesto) : '',
       sede: r.sede ?? 'PISTA ATLÉTICA CAR CUSCO',
       nivel: r.nivel ?? 'CONTROL INTERNO',
     })
+    setEspRes(p ? (especialidadDe(p) ?? 'OTRA') : '')
   }
 
-  const cancelarEdicion = () => {
-    setIdEditando(null)
-    setFormRes({ ...nuevoRes, prueba: dep?.prueba ?? '' })
-  }
+  const cancelarEdicion = () => { setIdEditando(null); reponerForm() }
 
   const guardarRes = async () => {
     const p = parseMarca(formRes.marcaValor, formRes.unidad)
@@ -97,7 +106,7 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
         toast({ title: 'Resultado registrado' })
       }
       setIdEditando(null)
-      setFormRes({ ...nuevoRes, prueba: dep?.prueba ?? '' })
+      reponerForm()
       setDep(await api<Dep>(`/api/deportistas/${depId}`))
     } catch (e) {
       toast({ title: 'Error', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' })
@@ -204,8 +213,29 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
                       <Input type="date" className="h-8" value={formRes.fecha} onChange={(e) => setFormRes((f) => ({ ...f, fecha: e.target.value }))} /></label>
                     <label className="text-xs font-medium text-slate-600">Competencia
                       <Input className="h-8" value={formRes.competencia} onChange={(e) => setFormRes((f) => ({ ...f, competencia: e.target.value }))} /></label>
+                    <label className="text-xs font-medium text-slate-600">Especialidad
+                      <select className="h-8 w-full rounded-md border bg-white px-2 text-sm" value={espRes} onChange={(e) => {
+                        const v = e.target.value
+                        setEspRes(v)
+                        // al cambiar de especialidad, limpia la prueba si no pertenece a la nueva
+                        if (v && v !== 'OTRA' && especialidadDe(formRes.prueba) !== v) setFormRes((f) => ({ ...f, prueba: '' }))
+                      }}>
+                        <option value="">— Elegir especialidad —</option>
+                        {ESPECIALIDADES.map((e) => <option key={e} value={e}>{e}</option>)}
+                        <option value="OTRA">Otra prueba…</option>
+                      </select></label>
                     <label className="text-xs font-medium text-slate-600">Prueba
-                      <Input className="h-8" value={formRes.prueba} onChange={(e) => setFormRes((f) => ({ ...f, prueba: e.target.value }))} /></label>
+                      {espRes && espRes !== 'OTRA' ? (
+                        <select className="h-8 w-full rounded-md border bg-white px-2 text-sm" value={formRes.prueba} onChange={(e) => {
+                          const u = unidadDe(e.target.value)
+                          setFormRes((f) => ({ ...f, prueba: e.target.value, ...(u ? { unidad: u } : {}) }))
+                        }}>
+                          <option value="">— Elegir prueba —</option>
+                          {pruebasDeEspecialidad(espRes as Especialidad).map((p) => <option key={p.nombre} value={p.nombre}>{p.nombre}</option>)}
+                        </select>
+                      ) : (
+                        <Input className="h-8" placeholder={espRes === 'OTRA' ? 'Escribe la prueba (ej. 5000 m)' : 'Especialidad → prueba, u otro texto'} value={formRes.prueba} onChange={(e) => setFormRes((f) => ({ ...f, prueba: e.target.value }))} />
+                      )}</label>
                     <label className="text-xs font-medium text-slate-600">{ayudaMarca(formRes.unidad).etiqueta}
                       <Input className="h-8" value={formRes.marcaValor} placeholder={ayudaMarca(formRes.unidad).placeholder} onChange={(e) => setFormRes((f) => ({ ...f, marcaValor: e.target.value }))} />
                       {(() => {

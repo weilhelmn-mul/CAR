@@ -18,6 +18,7 @@ type Estad = {
   porSexo: { clave: string; total: number }[]
   porDeporte: { clave: string; total: number }[]
   porModalidad: { clave: string; total: number }[]
+  porEspecialidad: { clave: string; total: number }[]
   resultadosPorMes: { mes: string; total: number }[]
   mejores: { deportistaId: number; nombre: string; categoria: string; sexo: string; prueba: string; marca: string; fecha: string; competencia: string; mejora: number | null }[]
   detalle: { fecha: string; nombre: string; categoria: string; prueba: string; marca: string; puesto: number | null; competencia: string; nivel: string | null }[]
@@ -154,6 +155,12 @@ export default function Analisis() {
           <div className="rounded-xl border bg-white p-4 shadow-sm">
             <TituloSeccion>Resultados registrados por mes</TituloSeccion>
             <GraficoBarras data={est.resultadosPorMes.map((r) => ({ clave: r.mes, total: r.total }))} color="#b91c1c" alto="h-48 sm:h-52" formatoX={cortoMes} ocultarCeros />
+          </div>
+
+          <div className="rounded-xl border bg-white p-4 shadow-sm">
+            <TituloSeccion>Resultados por especialidad</TituloSeccion>
+            <GraficoBarras data={est.porEspecialidad} colores={PALETA} alto="h-44 sm:h-48" />
+            <p className="mt-2 text-xs text-slate-500">Cada resultado se clasifica por la especialidad de su prueba estandarizada (velocidad, medio fondo, marcha, lanzamientos…). Las pruebas fuera del catálogo aparecen como OTRAS.</p>
           </div>
 
           <div className="rounded-xl border bg-white p-4 shadow-sm">

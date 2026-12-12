@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { respuestaErrorDB, esErrorCuota } from '@/lib/errores-db'
+import { normalizarPrueba } from '@/lib/pruebas'
 
 // GET detalle completo (ficha 360): deportista + resultados + alimentaciones
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -38,7 +39,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         telefono: b.telefono !== undefined ? (b.telefono ? String(b.telefono) : null) : undefined,
         procedencia: b.procedencia, categoria: b.categoria, pad: b.pad,
         entrenador: b.entrenador !== undefined ? b.entrenador : undefined,
-        prueba: b.prueba !== undefined ? b.prueba : undefined,
+        prueba: b.prueba !== undefined ? (b.prueba ? normalizarPrueba(String(b.prueba)) : null) : undefined,
         activo: b.activo, retirado: b.retirado,
         fechaVencimientoContinuidad: b.fechaVencimientoContinuidad !== undefined ? (b.fechaVencimientoContinuidad ? new Date(b.fechaVencimientoContinuidad) : null) : undefined,
         fechaCaducidadAval: b.fechaCaducidadAval !== undefined ? (b.fechaCaducidadAval ? new Date(b.fechaCaducidadAval) : null) : undefined,

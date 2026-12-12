@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { respuestaErrorDB } from '@/lib/errores-db'
+import { normalizarPrueba } from '@/lib/pruebas'
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
         nivelTecnico: b.nivelTecnico ?? 'DC', modalidad: b.modalidad ?? 'INTERNO',
         telefono: b.telefono ? String(b.telefono) : null, procedencia: b.procedencia ?? 'CUSCO',
         categoria: b.categoria ?? 'MAY', pad: !!b.pad, entrenador: b.entrenador ?? null,
-        prueba: b.prueba ?? null, orden: b.orden ?? 99,
+        prueba: b.prueba ? normalizarPrueba(String(b.prueba)) : null, orden: b.orden ?? 99,
         fechaVencimientoContinuidad: b.fechaVencimientoContinuidad ? new Date(b.fechaVencimientoContinuidad) : null,
         fechaCaducidadAval: b.fechaCaducidadAval ? new Date(b.fechaCaducidadAval) : null,
       },

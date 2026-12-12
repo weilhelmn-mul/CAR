@@ -385,6 +385,7 @@ export type Agregados = {
   totalDeportistas: number; activos: number; pad: number; ingresos: number; resultados: number
   porCategoria: { clave: string; total: number }[]; porSexo: { clave: string; total: number }[]
   porDeporte: { clave: string; total: number }[]; porModalidad: { clave: string; total: number }[]
+  porEspecialidad: { clave: string; total: number }[]
   resultadosPorMes: { mes: string; total: number }[]
   mejores: MejorMarca[]
   detalle?: { fecha: string; nombre: string; categoria: string; prueba: string; marca: string; puesto: number | null; competencia: string; nivel: string | null }[]
@@ -409,6 +410,7 @@ export async function exportAnalisis(ag: Agregados): Promise<Buffer> {
   filaCategoria(r1, ag, 12, 'POR CATEGORÍA', ag.porCategoria)
   filaCategoria(r1, ag, 12 + ag.porCategoria.length + 2, 'POR SEXO', ag.porSexo)
   filaCategoria(r1, ag, 12 + ag.porCategoria.length + ag.porSexo.length + 4, 'POR DEPORTE', ag.porDeporte)
+  filaCategoria(r1, ag, 12 + ag.porCategoria.length + ag.porSexo.length + ag.porDeporte.length + 6, 'POR ESPECIALIDAD', ag.porEspecialidad)
 
   // --- MEJORES MARCAS ---
   const r2 = wb.addWorksheet('MEJORES MARCAS')
@@ -442,7 +444,8 @@ export async function exportAnalisis(ag: Agregados): Promise<Buffer> {
 function filaCategoria(ws: ExcelJS.Worksheet, ag: Agregados, fila: number, titulo: string, datos: { clave: string; total: number }[]) {
   ws.getCell(fila, 1).value = titulo
   ws.getCell(fila, 1).font = { bold: true, size: 11, color: { argb: ROJO } }
-  encabezadoTabla(ws, fila + 1, [titulo === 'POR CATEGORÍA' ? 'CATEGORÍA' : titulo === 'POR SEXO' ? 'SEXO' : 'DEPORTE', 'N° DE DEPORTISTAS', '%'])
+  const etiqueta = titulo === 'POR CATEGORÍA' ? 'CATEGORÍA' : titulo === 'POR SEXO' ? 'SEXO' : titulo === 'POR ESPECIALIDAD' ? 'ESPECIALIDAD' : 'DEPORTE'
+  encabezadoTabla(ws, fila + 1, [etiqueta, 'N° DE DEPORTISTAS', '%'])
   datos.forEach((x, i) => {
     const pct = ag.activos > 0 ? ((x.total / ag.activos) * 100).toFixed(1) : '0'
     filaTabla(ws, fila + 2 + i, [x.clave, x.total, `${pct} %`], i % 2 === 1)

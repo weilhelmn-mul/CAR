@@ -2,8 +2,13 @@
 
 // ANÁLISIS POR MARCAS — marco de referencia científica sobre el análisis del rendimiento atlético
 // (comparación entre pruebas, evolución por temporadas, factores asociados y modelos predictivos)
-import { BookOpen, ExternalLink } from 'lucide-react'
-import { TituloSeccion } from './ui-at'
+// + catálogo estandarizado de pruebas (especialidad → prueba) con normalización de la base
+import { useState } from 'react'
+import { BookOpen, ExternalLink, ListChecks, Loader2, Wand2 } from 'lucide-react'
+import { TituloSeccion, api } from './ui-at'
+import { toast } from '@/hooks/use-toast'
+import { Button } from '@/components/ui/button'
+import { CATALOGO, ESPECIALIDADES, type Especialidad } from '@/lib/pruebas'
 
 const FACTORES = [
   { d: 'Velocidad pico', h: 'Medallistas de 100 m logran mayor velocidad pico (0,46 m/s hombres)', e: 'Turner et al., 2025' },
@@ -39,8 +44,59 @@ function Subtitulo({ children }: { children: React.ReactNode }) {
 const Fuerte = ({ children }: { children: React.ReactNode }) => <strong className="font-semibold text-slate-900">{children}</strong>
 
 export default function AnalisisMarcas() {
+  const [normCargando, setNormCargando] = useState(false)
+  const [normDetalle, setNormDetalle] = useState<{ cambio: string; n: number }[] | null>(null)
+
+  const normalizarBase = async () => {
+    if (!confirm('Se renombrarán en la base las pruebas escritas con variantes («5 k», «5 KM», «5000mts»…) al nombre estándar del catálogo. ¿Continuar?')) return
+    setNormCargando(true)
+    try {
+      const r = await api<{ resultadosActualizados: number; deportistasActualizados: number; detalle: { cambio: string; n: number }[] }>('/api/admin/normalizar-pruebas', { method: 'POST' })
+      setNormDetalle(r.detalle)
+      if (r.resultadosActualizados + r.deportistasActualizados === 0) toast({ title: 'Todo ya está estandarizado', description: 'No se encontró ninguna variante por renombrar.' })
+      else toast({ title: 'Nombres normalizados', description: `${r.resultadosActualizados} resultado(s) y ${r.deportistasActualizados} prueba(s) principal(es) renombrados al estándar.` })
+    } catch (e) {
+      toast({ title: 'No se pudo normalizar', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' })
+    } finally { setNormCargando(false) }
+  }
+
   return (
     <div className="space-y-4">
+      {/* ===== Catálogo estandarizado de pruebas ===== */}
+      <div className="rounded-xl border bg-white p-4 shadow-sm">
+        <TituloSeccion><span className="inline-flex items-center gap-2"><ListChecks className="h-4 w-4 text-red-800" /> Catálogo estandarizado de pruebas por especialidad</span></TituloSeccion>
+        <p className="mb-3 text-sm leading-relaxed text-slate-700">
+          Los resultados se registran con este catálogo (selector de la ficha 360: <b>especialidad → prueba</b>). Las variantes escritas de otra forma
+          («5000 m», «5 k», «5 KM», «5000mts»…) se agrupan automáticamente como una sola prueba en el análisis grupal e individual.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {ESPECIALIDADES.map((e) => (
+            <div key={e} className="rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+              <p className="mb-1 text-[11px] font-bold uppercase tracking-wide text-red-900">{e}</p>
+              <ul className="space-y-0.5 text-xs text-slate-600">
+                {CATALOGO.filter((p) => p.especialidad === (e as Especialidad)).map((p) => (
+                  <li key={p.nombre}>{p.nombre}<span className="ml-1 text-[10px] text-slate-400">({p.unidad === 'seg' ? 'tiempo' : 'distancia'})</span></li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+          <Button size="sm" className="bg-red-800 hover:bg-red-900" disabled={normCargando} onClick={normalizarBase}>
+            {normCargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />} Normalizar nombres guardados en la base
+          </Button>
+          <p className="text-xs text-slate-500">Renombra las variantes históricas al nombre estándar (una sola vez; los nuevos registros ya se guardan normalizados).</p>
+        </div>
+        {normDetalle && normDetalle.length > 0 && (
+          <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+            <p className="font-semibold">Cambios aplicados:</p>
+            <ul className="mt-1 list-disc pl-4">
+              {normDetalle.map((d) => <li key={d.cambio}>{d.cambio} × {d.n}</li>)}
+            </ul>
+          </div>
+        )}
+      </div>
+
       <div className="rounded-xl border bg-white p-4 shadow-sm">
         <TituloSeccion><span className="inline-flex items-center gap-2"><BookOpen className="h-4 w-4 text-red-800" /> Análisis del Rendimiento Atlético por Marcas</span></TituloSeccion>
         <Parrafo>

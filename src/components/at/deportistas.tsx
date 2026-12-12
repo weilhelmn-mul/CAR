@@ -12,6 +12,7 @@ import { Plus, Pencil, Trash2, UserSearch, Filter, Columns3, X, ArrowUp, ArrowDo
 import { toast } from '@/hooks/use-toast'
 import { api, useDeportistas, nombreCompletoUI, estadoAval, calcularEdad, type Deportista, BadgeCat } from './ui-at'
 import { CATEGORIAS, NIVELES, MODALIDADES, DEPORTES, SEXOS, fmtFecha } from '@/lib/periodos'
+import { ESPECIALIDADES, pruebasDeEspecialidad, especialidadDe, type Especialidad } from '@/lib/pruebas'
 import Ficha360 from './ficha'
 
 const vacio = {
@@ -101,6 +102,8 @@ export default function Deportistas({ depIdFicha, setDepIdFicha }: { depIdFicha:
   const [dialogo, setDialogo] = useState(false)
   const [editando, setEditando] = useState<Deportista | null>(null)
   const [form, setForm] = useState<FormDep>(vacio)
+  // especialidad elegida para el selector de prueba principal ('OTRA' = texto libre)
+  const [espForm, setEspForm] = useState('')
   const [guardando, setGuardando] = useState(false)
 
   const cambiarOrden = (key: string) =>
@@ -178,7 +181,7 @@ export default function Deportistas({ depIdFicha, setDepIdFicha }: { depIdFicha:
     setEdadMin(''); setEdadMax(''); setOrden(null)
   }
 
-  const abrirNuevo = () => { setEditando(null); setForm(vacio); setDialogo(true) }
+  const abrirNuevo = () => { setEditando(null); setForm(vacio); setEspForm(''); setDialogo(true) }
   const abrirEdicion = (d: Deportista) => {
     setEditando(d)
     setForm({
@@ -190,6 +193,7 @@ export default function Deportistas({ depIdFicha, setDepIdFicha }: { depIdFicha:
       fechaVencimientoContinuidad: d.fechaVencimientoContinuidad?.slice(0, 10) ?? '',
       fechaCaducidadAval: d.fechaCaducidadAval?.slice(0, 10) ?? '',
     })
+    setEspForm(d.prueba ? (especialidadDe(d.prueba) ?? 'OTRA') : '')
     setDialogo(true)
   }
 
@@ -489,7 +493,7 @@ export default function Deportistas({ depIdFicha, setDepIdFicha }: { depIdFicha:
             <DialogTitle>{editando ? `Editar: ${nombreCompletoUI(editando)}` : 'Nuevo deportista'}</DialogTitle>
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-3">
-            {([['apellidoPaterno', 'Apellido paterno', 'text'], ['apellidoMaterno', 'Apellido materno', 'text'], ['nombres', 'Nombres', 'text'], ['dni', 'DNI', 'text'], ['fechaNacimiento', 'Fecha de nacimiento', 'date'], ['fechaIngreso', 'Fecha de ingreso', 'date'], ['fechaVencimientoContinuidad', 'Vencimiento de continuidad', 'date'], ['fechaCaducidadAval', 'Caducidad del aval médico', 'date'], ['prueba', 'Prueba (ej. 800 m)', 'text'], ['telefono', 'Teléfono', 'text'], ['entrenador', 'Entrenador', 'text']] as const).map(([k, lbl, tp]) => (
+            {([['apellidoPaterno', 'Apellido paterno', 'text'], ['apellidoMaterno', 'Apellido materno', 'text'], ['nombres', 'Nombres', 'text'], ['dni', 'DNI', 'text'], ['fechaNacimiento', 'Fecha de nacimiento', 'date'], ['fechaIngreso', 'Fecha de ingreso', 'date'], ['fechaVencimientoContinuidad', 'Vencimiento de continuidad', 'date'], ['fechaCaducidadAval', 'Caducidad del aval médico', 'date'], ['telefono', 'Teléfono', 'text'], ['entrenador', 'Entrenador', 'text']] as const).map(([k, lbl, tp]) => (
               <label key={k} className="grid gap-1 text-xs font-medium text-slate-600">
                 {lbl}{k === 'fechaNacimiento' && edadForm !== null ? ` (Edad: ${edadForm} años)` : ''}
                 <Input type={tp} value={String(form[k] ?? '')} onChange={(e) => set(k, e.target.value)} />
@@ -503,6 +507,25 @@ export default function Deportistas({ depIdFicha, setDepIdFicha }: { depIdFicha:
               <Select value={form.deporte} onValueChange={(v) => set('deporte', v)}><SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>{DEPORTES.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select>
             </label>
+            <label className="grid gap-1 text-xs font-medium text-slate-600">Especialidad
+              <select className="h-9 w-full rounded-md border bg-white px-2 text-sm" value={espForm} onChange={(e) => {
+                const v = e.target.value
+                setEspForm(v)
+                if (v && v !== 'OTRA' && especialidadDe(form.prueba ?? '') !== v) set('prueba', '')
+              }}>
+                <option value="">— Elegir especialidad —</option>
+                {ESPECIALIDADES.map((e) => <option key={e} value={e}>{e}</option>)}
+                <option value="OTRA">Otra prueba…</option>
+              </select></label>
+            <label className="grid gap-1 text-xs font-medium text-slate-600">Prueba
+              {espForm && espForm !== 'OTRA' ? (
+                <select className="h-9 w-full rounded-md border bg-white px-2 text-sm" value={form.prueba ?? ''} onChange={(e) => set('prueba', e.target.value)}>
+                  <option value="">— Elegir prueba —</option>
+                  {pruebasDeEspecialidad(espForm as Especialidad).map((p) => <option key={p.nombre} value={p.nombre}>{p.nombre}</option>)}
+                </select>
+              ) : (
+                <Input value={form.prueba ?? ''} placeholder={espForm === 'OTRA' ? 'Escribe la prueba (ej. 800 m)' : 'Especialidad → prueba, u otro texto'} onChange={(e) => set('prueba', e.target.value)} />
+              )}</label>
             <label className="grid gap-1 text-xs font-medium text-slate-600">Categoría
               <Select value={form.categoria} onValueChange={(v) => set('categoria', v)}><SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>{CATEGORIAS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select>

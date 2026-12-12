@@ -3,6 +3,7 @@
 // consistencia (CV) y progreso sobre la marca personal (PB).
 import { db } from '@/lib/db'
 import { MESES_ES, marcaTexto, nombreCompleto } from './periodos'
+import { normalizarPrueba } from './pruebas'
 
 export type RegAnio = {
   id: number; fecha: string; competencia: string; sede: string | null; nivel: string | null
@@ -15,17 +16,20 @@ export type MesSerie = {
 }
 export type AnioSerie = { anio: number; valores: (number | null)[]; mejorMarca: string | null }
 
-const mejorDe = <T extends { marcaValor: number; unidad: string }>(lista: T[]): T | null => {
+const mejorDe = <T extends { marcaValor: number | null; unidad: string }>(lista: T[]): T | null => {
   // solo filas con marca numérica válida: las filas sin marca (PARTICIPÓ, DNF, por validar)
   // tienen marcaValor null y no deben ganar nunca ni contaminar el promedio
-  const validas = lista.filter((r) => typeof r.marcaValor === 'number' && r.marcaValor > 0)
+  const validas = lista.filter((r): r is T & { marcaValor: number } => typeof r.marcaValor === 'number' && r.marcaValor > 0)
   if (!validas.length) return null
   return validas.reduce((m, r) => (r.unidad === 'seg' ? r.marcaValor < m.marcaValor : r.marcaValor > m.marcaValor) ? r : m)
 }
 
 export async function resumenRendimiento(depId: number) {
+  const dep = await db.deportista.findUnique({ where: { id: depId } })
   const resultados = await db.resultado.findMany({ where: { deportistaId: depId }, orderBy: { fecha: 'asc' } })
-  const pruebas = [...new Set(resultados.map((r) => r.prueba))].sort()
+  // lista de pruebas estandarizada: las variantes escritas distinto se agrupan en una sola
+  const pruebas = [...new Set(resultados.map((r) => normalizarPrueba(r.prueba, dep?.prueba ?? null)))]
+    .filter(Boolean).sort()
   const anios = [...new Set(resultados.map((r) => r.fecha.getUTCFullYear()))].sort((a, b) => b - a)
   return { pruebas, anios }
 }
@@ -33,7 +37,9 @@ export async function resumenRendimiento(depId: number) {
 export async function analisisRendimiento(depId: number, prueba: string, anio: number) {
   const dep = await db.deportista.findUnique({ where: { id: depId } })
   if (!dep) throw new Error('Deportista no encontrado')
-  const regs = await db.resultado.findMany({ where: { deportistaId: depId, prueba }, orderBy: { fecha: 'asc' } })
+  // comparación por nombre estandarizado: acepta registros guardados como "5 k", "5 KM" o "5000 m"
+  const todosReg = await db.resultado.findMany({ where: { deportistaId: depId }, orderBy: { fecha: 'asc' } })
+  const regs = todosReg.filter((r) => normalizarPrueba(r.prueba, dep.prueba ?? null) === prueba)
   if (!regs.length) throw new Error('No hay registros para esta prueba')
 
   const unidad = regs[0].unidad

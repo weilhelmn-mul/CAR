@@ -2,6 +2,7 @@
 import { db } from '@/lib/db'
 import { generacionDatos } from './version-datos'
 import { esErrorCuota } from './errores-db'
+import { normalizarPrueba, especialidadDe, type Especialidad } from './pruebas'
 import { rangoPeriodo, periodoAnterior, MESES_ES, marcaTexto, nombreCompleto, type TipoPeriodo } from './periodos'
 
 export type MejorFila = {
@@ -51,28 +52,35 @@ export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, depor
   const activos = todos.filter((d) => d.activo && !d.retirado)
   const fuente = deportistaId ? todos.filter((d) => d.id === deportistaId) : activos
 
+  // Nombre estandarizado de la prueba de un resultado: usa el catálogo de pruebas y,
+  // como contexto, la prueba principal del deportista ("5 k" de un marchador → "Marcha 5000 m").
+  const pruebaDe = (res: { prueba: string; deportistaId: number }) =>
+    normalizarPrueba(res.prueba, todos.find((d) => d.id === res.deportistaId)?.prueba ?? null)
+
   const contar = (fn: (d: (typeof todos)[0]) => string) => {
     const m = new Map<string, number>()
     fuente.forEach((d) => { const k = fn(d); m.set(k, (m.get(k) ?? 0) + 1) })
     return [...m.entries()].map(([clave, total]) => ({ clave, total })).sort((a, b) => b.total - a.total)
   }
 
-  // mejores marcas por deportista y prueba dentro del rango
+  // mejores marcas por deportista y prueba dentro del rango (pruebas estandarizadas:
+  // "5 k", "5 KM" y "5000 m" se agrupan como una sola prueba)
   const mejores: MejorFila[] = []
   const prevBest = new Map<string, { v: number; unidad: string }>()
   resultadosPrev.forEach((res) => {
     if (!(res.marcaValor > 0)) return // filas sin marca: no participan del PB previo
-    const k = `${res.deportistaId}|${res.prueba}`
+    const k = `${res.deportistaId}|${pruebaDe(res)}`
     const actual = prevBest.get(k)
     const mejor = !actual || (res.unidad === 'seg' ? res.marcaValor < actual.v : res.marcaValor > actual.v)
     if (mejor) prevBest.set(k, { v: res.marcaValor, unidad: res.unidad })
   })
   const porDepPrueba = new Map<number, Map<string, typeof resultados>>()
   resultados.forEach((res) => {
+    const pruebaCan = pruebaDe(res)
     if (!porDepPrueba.has(res.deportistaId)) porDepPrueba.set(res.deportistaId, new Map())
     const inner = porDepPrueba.get(res.deportistaId)!
-    if (!inner.has(res.prueba)) inner.set(res.prueba, [])
-    inner.get(res.prueba)!.push(res)
+    if (!inner.has(pruebaCan)) inner.set(pruebaCan, [])
+    inner.get(pruebaCan)!.push(res)
   })
   porDepPrueba.forEach((pruebas, depId) => {
     const dep = todos.find((d) => d.id === depId)
@@ -129,6 +137,17 @@ export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, depor
     bronce: resultados.filter((res) => res.puesto === 3).length,
   }
 
+  // resultados del periodo agrupados por especialidad del catálogo (velocidad,
+  // medio fondo, marcha, lanzamientos…); las pruebas fuera del catálogo van a OTRAS
+  const porEspecialidadMap = new Map<string, number>()
+  resultados.forEach((res) => {
+    const esp: Especialidad | 'OTRAS' = especialidadDe(pruebaDe(res)) ?? 'OTRAS'
+    porEspecialidadMap.set(esp, (porEspecialidadMap.get(esp) ?? 0) + 1)
+  })
+  const porEspecialidad = [...porEspecialidadMap.entries()]
+    .map(([clave, total]) => ({ clave, total }))
+    .sort((a, b) => b.total - a.total)
+
   return {
     etiqueta: r.etiqueta, tipo, ref,
     // true cuando la cuota diaria de Firestore estaba agotada y los agregados
@@ -142,11 +161,12 @@ export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, depor
     porSexo: contar((d) => d.sexo),
     porDeporte: contar((d) => d.deporte),
     porModalidad: contar((d) => d.modalidad),
+    porEspecialidad,
     resultadosPorMes,
     mejores,
     detalle: resultados.map((res) => ({
       fecha: res.fecha.toISOString(), nombre: nombreCompleto(res.deportista), categoria: res.deportista.categoria,
-      prueba: res.prueba, marca: res.marca, puesto: res.puesto, competencia: res.competencia, nivel: res.nivel,
+      prueba: pruebaDe(res), marca: res.marca, puesto: res.puesto, competencia: res.competencia, nivel: res.nivel,
     })),
   }
 }
