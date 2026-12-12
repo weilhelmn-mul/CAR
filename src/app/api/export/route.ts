@@ -120,7 +120,7 @@ export async function GET(req: NextRequest) {
       if (!depIdR || !pruebaR) return Response.json({ error: 'Faltan depId o prueba' }, { status: 400 })
       const rend = await analisisRendimiento(depIdR, pruebaR, anioR)
       xlsx = await exportRendimiento(rend)
-      nombre = `ANALISIS DE RENDIMIENTO - ${rend.nombre} - ${pruebaR} - ${anioR}.xlsx`
+      nombre = `ANALISIS DE RENDIMIENTO - ${rend.nombre} - ${pruebaR} - ${refAnioR === 'TODOS' ? 'TODA LA TRAYECTORIA' : anioR}.xlsx`
     } else if (tipo === 'ficha') {
       const depId = Number(searchParams.get('depId'))
       const dep = await db.deportista.findUnique({ where: { id: depId }, include: { resultados: { orderBy: { fecha: 'desc' } } } })

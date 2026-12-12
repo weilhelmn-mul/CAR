@@ -444,6 +444,12 @@ export default function Rendimiento() {
               })}
             </div>
             {selComp.length < 2 && <p className="pt-2 text-xs text-slate-400">Selecciona al menos 2 deportistas (hasta 4) y escribe la prueba. El nombre debe coincidir con el catálogo; usa el autocompletado.</p>}
+            {selComp.length >= 2 && comparacion && !compCargando && (
+              <p className="pt-2 text-xs text-slate-500">
+                {selComp.length} seleccionado(s) · {atletasComp.length} con registros en {comparacion.prueba}
+                {selComp.length > atletasComp.length && ' (los demás no tienen marcas en esa prueba)'}
+              </p>
+            )}
           </div>
 
           {compCargando && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-red-800" /></div>}
