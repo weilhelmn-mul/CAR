@@ -78,6 +78,9 @@ export async function pedirTexto(sistemaExtra: string, usuario: string, modeloSo
     })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
+    if (/402|insufficient_credits|billing/i.test(msg)) {
+      throw new Error('El proveedor de IA no tiene créditos disponibles (facturación pendiente). Recargue los créditos del proveedor y vuelva a intentarlo.')
+    }
     if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET/i.test(msg)) {
       throw new Error(`No se pudo conectar con el servicio de IA (${msg === 'fetch failed' ? 'endpoint no accesible desde este servidor' : msg}). Verifique la variable ZAI_BASE_URL.`)
     }
