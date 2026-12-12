@@ -503,21 +503,22 @@ function marcaTextoTexto(marca: string, _prueba: string): string { return marca 
 // ============================================================
 export async function exportRendimiento(r: AnalisisRend): Promise<Buffer> {
   const wb = new ExcelJS.Workbook()
+  const periodoLbl = r.esTodos ? 'TODA LA TRAYECTORIA' : `AÑO ${r.anio}`
 
   // --- HOJA 1: RESUMEN TÉCNICO ---
   const r1 = wb.addWorksheet('RESUMEN')
-  tituloHoja(r1, `ANÁLISIS DE RENDIMIENTO — ${r.nombre} — ${r.prueba} — ${r.anio}`, 3)
+  tituloHoja(r1, `ANÁLISIS DE RENDIMIENTO — ${r.nombre} — ${r.prueba} — ${periodoLbl}`, 3)
   const kpis: [string, Celda][] = [
     ['Deportista', r.nombre], ['Categoría', r.categoria], ['Sexo', r.sexo],
     ['Prueba analizada', r.prueba], ['Unidad de medida', r.unidad === 'seg' ? 'SEGUNDOS (menor es mejor)' : 'METROS (mayor es mejor)'],
-    ['Temporada analizada', `AÑO ${r.anio}`], ['Registros en el año', r.nAnio],
+    ['Periodo analizado', periodoLbl], ['Registros del periodo', r.nAnio],
     ['Registros históricos de la prueba', r.nHistorico],
     ['Marca personal histórica (PB)', r.pb ? `${r.pb.marca}  (${fmtFecha(r.pb.fecha)}, ${r.pb.competencia})` : '—'],
-    ['Mejor marca del año', r.mejorAnio ? `${r.mejorAnio.marca}  (${fmtFecha(r.mejorAnio.fecha)}, ${r.mejorAnio.competencia})` : '—'],
-    ['Progreso sobre la primera marca del año', r.progreso != null ? `${r.progreso > 0 ? '+' : ''}${r.progreso} %` : '—'],
-    ['Tendencia del año (regresión lineal)', `${r.tendencia}${r.pendiente != null ? ` (pendiente ${r.pendiente > 0 ? '+' : ''}${r.pendiente} ${r.unidad === 'seg' ? 's' : 'm'}/mes)` : ''}`],
+    ['Mejor marca del periodo', r.mejorAnio ? `${r.mejorAnio.marca}  (${fmtFecha(r.mejorAnio.fecha)}, ${r.mejorAnio.competencia})` : '—'],
+    ['Progreso sobre la primera marca del periodo', r.progreso != null ? `${r.progreso > 0 ? '+' : ''}${r.progreso} %` : '—'],
+    ['Tendencia del periodo (regresión lineal)', `${r.tendencia}${r.pendiente != null ? ` (pendiente ${r.pendiente > 0 ? '+' : ''}${r.pendiente} ${r.unidad === 'seg' ? 's' : 'm'}/mes)` : ''}`],
     ['Consistencia técnica (CV de marcas)', r.cv != null ? `${r.consistencia} (CV ${r.cv} %)` : '—'],
-    ['Mejor puesto del año', r.mejorPuestoAnio ?? '—'],
+    ['Mejor puesto del periodo', r.mejorPuestoAnio ?? '—'],
   ]
   kpis.forEach((k, i) => {
     r1.getCell(i + 3, 1).value = k[0]; r1.getCell(i + 3, 1).font = { bold: true, size: 10 }
@@ -536,7 +537,7 @@ export async function exportRendimiento(r: AnalisisRend): Promise<Buffer> {
 
   // --- HOJA 2: SERIE MENSUAL DEL AÑO (variable a comparar) ---
   const r2 = wb.addWorksheet('SERIE MENSUAL')
-  tituloHoja(r2, `SERIE MENSUAL ${r.anio} — ${r.prueba}`, 5)
+  tituloHoja(r2, r.esTodos ? `SERIE MENSUAL AGREGADA (todas las temporadas) — ${r.prueba}` : `SERIE MENSUAL ${r.anio} — ${r.prueba}`, 5)
   encabezadoTabla(r2, 3, ['MES', 'N° REGISTROS', 'MEJOR MARCA', 'PROMEDIO', 'MEJOR PUESTO'])
   r.meses.forEach((m, i) => {
     filaTabla(r2, 4 + i, [m.mesNombre, m.n, m.mejorMarca ?? '—', m.promedio != null ? m.promedio.toFixed(2) : '—', m.mejorPuesto ?? '—'], i % 2 === 1)
@@ -554,7 +555,7 @@ export async function exportRendimiento(r: AnalisisRend): Promise<Buffer> {
 
   // --- HOJA 4: REGISTROS DEL AÑO (con Δ% vs PB) ---
   const r4 = wb.addWorksheet('REGISTROS DEL AÑO')
-  tituloHoja(r4, `REGISTROS ${r.anio} — ${r.prueba} — ${r.nombre}`, 8)
+  tituloHoja(r4, `REGISTROS ${periodoLbl} — ${r.prueba} — ${r.nombre}`, 8)
   encabezadoTabla(r4, 3, ['N°', 'FECHA', 'COMPETENCIA', 'SEDE', 'NIVEL', 'MARCA', 'PUESTO', 'Δ% vs PB'])
   r.registros.forEach((x, i) => {
     filaTabla(r4, 4 + i, [i + 1, fmtFecha(x.fecha), x.competencia, x.sede ?? '—', x.nivel ?? '—', x.marca, x.puesto ?? '—', x.deltaPb != null ? `${x.deltaPb > 0 ? '+' : ''}${x.deltaPb} %` : 'PB'], i % 2 === 1)

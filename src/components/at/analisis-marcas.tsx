@@ -4,7 +4,7 @@
 // (comparación entre pruebas, evolución por temporadas, factores asociados y modelos predictivos)
 // + catálogo estandarizado de pruebas (especialidad → prueba) con normalización de la base
 import { useState } from 'react'
-import { BookOpen, ExternalLink, ListChecks, Loader2, Wand2 } from 'lucide-react'
+import { BookOpen, ExternalLink, ListChecks, Loader2, Search, Wand2 } from 'lucide-react'
 import { TituloSeccion, api } from './ui-at'
 import { toast } from '@/hooks/use-toast'
 import { Button } from '@/components/ui/button'
@@ -43,9 +43,24 @@ function Subtitulo({ children }: { children: React.ReactNode }) {
 
 const Fuerte = ({ children }: { children: React.ReactNode }) => <strong className="font-semibold text-slate-900">{children}</strong>
 
+type FilaInforme = { nombre: string; n: number; estandarizada: string; esVariante: boolean }
+type InformeVariantes = {
+  totalRegistros: number; totalPruebas: number; variantes: number; registrosAfectados: number
+  pruebas: FilaInforme[]; variantesPrincipales: FilaInforme[]
+}
+
 export default function AnalisisMarcas() {
   const [normCargando, setNormCargando] = useState(false)
   const [normDetalle, setNormDetalle] = useState<{ cambio: string; n: number }[] | null>(null)
+  const [informe, setInforme] = useState<InformeVariantes | null>(null)
+  const [informeCargando, setInformeCargando] = useState(false)
+
+  const cargarInforme = async () => {
+    setInformeCargando(true)
+    try { setInforme(await api<InformeVariantes>('/api/admin/normalizar-pruebas')) }
+    catch (e) { toast({ title: 'No se pudo generar el informe', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }
+    finally { setInformeCargando(false) }
+  }
 
   const normalizarBase = async () => {
     if (!confirm('Se renombrarán en la base las pruebas escritas con variantes («5 k», «5 KM», «5000mts»…) al nombre estándar del catálogo. ¿Continuar?')) return
@@ -82,11 +97,47 @@ export default function AnalisisMarcas() {
           ))}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+          <Button size="sm" variant="outline" className="border-red-800 text-red-800 hover:bg-red-50" disabled={informeCargando} onClick={cargarInforme}>
+            {informeCargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Informe de variantes guardadas
+          </Button>
           <Button size="sm" className="bg-red-800 hover:bg-red-900" disabled={normCargando} onClick={normalizarBase}>
             {normCargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />} Normalizar nombres guardados en la base
           </Button>
-          <p className="text-xs text-slate-500">Renombra las variantes históricas al nombre estándar (una sola vez; los nuevos registros ya se guardan normalizados).</p>
+          <p className="text-xs text-slate-500">El informe lista cada nombre distinto guardado y su nombre estándar; la normalización renombra las variantes históricas (una sola vez; los nuevos registros ya se guardan normalizados).</p>
         </div>
+        {informe && (
+          <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <p className="text-xs font-semibold text-slate-700">
+              {informe.totalRegistros} registros · {informe.totalPruebas} nombres distintos ·{' '}
+              {informe.variantes === 0 ? <span className="text-green-700">sin variantes: todo está estandarizado</span> : <span className="text-amber-700">{informe.variantes} variante(s) afectan a {informe.registrosAfectados} registro(s)</span>}
+            </p>
+            {informe.variantes > 0 && (
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full min-w-[520px] text-xs">
+                  <thead><tr className="bg-red-50 text-left text-red-900">
+                    {['NOMBRE GUARDADO', 'N° REGISTROS', 'SE ESTANDARIZA COMO'].map((h) => <th key={h} className="border px-2 py-1.5 font-bold">{h}</th>)}
+                  </tr></thead>
+                  <tbody>
+                    {informe.pruebas.filter((p) => p.esVariante).map((p, i) => (
+                      <tr key={p.nombre} className={i % 2 ? 'bg-white' : ''}>
+                        <td className="border px-2 py-1.5 font-medium">{p.nombre}</td>
+                        <td className="border px-2 py-1.5 text-center">{p.n}</td>
+                        <td className="border px-2 py-1.5 text-red-900">{p.estandarizada}</td>
+                      </tr>
+                    ))}
+                    {informe.variantesPrincipales.map((p, i) => (
+                      <tr key={`p-${p.nombre}`} className={i % 2 ? 'bg-white' : ''}>
+                        <td className="border px-2 py-1.5 font-medium">{p.nombre} <span className="text-[10px] text-slate-400">(prueba principal del deportista)</span></td>
+                        <td className="border px-2 py-1.5 text-center">{p.n}</td>
+                        <td className="border px-2 py-1.5 text-red-900">{p.estandarizada}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
         {normDetalle && normDetalle.length > 0 && (
           <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
             <p className="font-semibold">Cambios aplicados:</p>

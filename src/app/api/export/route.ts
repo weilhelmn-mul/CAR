@@ -115,7 +115,8 @@ export async function GET(req: NextRequest) {
     } else if (tipo === 'rendimiento') {
       const depIdR = Number(searchParams.get('depId'))
       const pruebaR = searchParams.get('prueba') ?? ''
-      const anioR = Number(searchParams.get('anio')) || new Date().getUTCFullYear()
+      const refAnioR = searchParams.get('anio') ?? ''
+      const anioR = refAnioR === 'TODOS' ? 0 : Number(refAnioR) || new Date().getUTCFullYear()
       if (!depIdR || !pruebaR) return Response.json({ error: 'Faltan depId o prueba' }, { status: 400 })
       const rend = await analisisRendimiento(depIdR, pruebaR, anioR)
       xlsx = await exportRendimiento(rend)

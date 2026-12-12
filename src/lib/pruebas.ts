@@ -27,6 +27,7 @@ export const CATALOGO: PruebaDef[] = [
   { nombre: 'Relevos 4x100 m', especialidad: 'VELOCIDAD', unidad: 'seg' },
   { nombre: 'Relevos 4x400 m', especialidad: 'VELOCIDAD', unidad: 'seg' },
   // VALLAS
+  { nombre: 'Vallas 60 m', especialidad: 'VALLAS', unidad: 'seg' },
   { nombre: 'Vallas 80 m', especialidad: 'VALLAS', unidad: 'seg' },
   { nombre: 'Vallas 100 m', especialidad: 'VALLAS', unidad: 'seg' },
   { nombre: 'Vallas 110 m', especialidad: 'VALLAS', unidad: 'seg' },
@@ -42,12 +43,13 @@ export const CATALOGO: PruebaDef[] = [
   { nombre: '3000 m', especialidad: 'FONDO', unidad: 'seg' },
   { nombre: '5000 m', especialidad: 'FONDO', unidad: 'seg' },
   { nombre: '10000 m', especialidad: 'FONDO', unidad: 'seg' },
-  { nombre: 'Cross country', especialidad: 'FONDO', unidad: 'seg' },
+  { nombre: 'Cross', especialidad: 'FONDO', unidad: 'seg' },
   { nombre: 'Media maratón', especialidad: 'FONDO', unidad: 'seg' },
   { nombre: 'Maratón', especialidad: 'FONDO', unidad: 'seg' },
   { nombre: '2000 m obstáculos', especialidad: 'FONDO', unidad: 'seg' },
   { nombre: '3000 m obstáculos', especialidad: 'FONDO', unidad: 'seg' },
   // MARCHA
+  { nombre: 'Marcha 2000 m', especialidad: 'MARCHA', unidad: 'seg' },
   { nombre: 'Marcha 3000 m', especialidad: 'MARCHA', unidad: 'seg' },
   { nombre: 'Marcha 5000 m', especialidad: 'MARCHA', unidad: 'seg' },
   { nombre: 'Marcha 10000 m', especialidad: 'MARCHA', unidad: 'seg' },
@@ -64,8 +66,11 @@ export const CATALOGO: PruebaDef[] = [
   { nombre: 'Lanzamiento de jabalina', especialidad: 'LANZAMIENTOS', unidad: 'm' },
   { nombre: 'Lanzamiento de martillo', especialidad: 'LANZAMIENTOS', unidad: 'm' },
   { nombre: 'Lanzamiento de clava', especialidad: 'LANZAMIENTOS', unidad: 'm' },
-  // COMBINADAS (puntos: mayor es mejor → unidad 'm')
+  // COMBINADAS (puntos: mayor es mejor → unidad 'm'; incluyen las combinadas infantiles/juveniles)
+  { nombre: 'Triatlón', especialidad: 'COMBINADAS', unidad: 'm' },
+  { nombre: 'Tetratlón', especialidad: 'COMBINADAS', unidad: 'm' },
   { nombre: 'Pentatlón', especialidad: 'COMBINADAS', unidad: 'm' },
+  { nombre: 'Octatlón', especialidad: 'COMBINADAS', unidad: 'm' },
   { nombre: 'Heptatlón', especialidad: 'COMBINADAS', unidad: 'm' },
   { nombre: 'Decatlón', especialidad: 'COMBINADAS', unidad: 'm' },
 ]
@@ -114,7 +119,7 @@ const DISTANCIAS: Record<number, string> = {
 }
 
 const MARCHA_METROS: Record<number, string> = {
-  3000: 'Marcha 3000 m', 5000: 'Marcha 5000 m', 10000: 'Marcha 10000 m',
+  2000: 'Marcha 2000 m', 3000: 'Marcha 3000 m', 5000: 'Marcha 5000 m', 10000: 'Marcha 10000 m',
   20000: 'Marcha 20 km', 35000: 'Marcha 35 km',
 }
 
@@ -136,8 +141,9 @@ export function normalizarPrueba(texto: string, pruebaPrincipal?: string | null)
   const exacta = mapaCatalogo.get(f)
   if (exacta) {
     // contexto: atleta de marcha cuyo registro de pista coincide con una distancia de marcha
+    // (FONDO y MEDIO FONDO cubren 2000/3000/5000/10000; los km de ruta no necesitan remapeo)
     const mExacta = extraerMetros(exacta.nombre)
-    if (exacta.especialidad === 'FONDO' && mExacta && MARCHA_METROS[mExacta] && principalEsMarcha) {
+    if ((exacta.especialidad === 'FONDO' || exacta.especialidad === 'MEDIO FONDO') && mExacta && MARCHA_METROS[mExacta] && principalEsMarcha) {
       return MARCHA_METROS[mExacta]
     }
     return exacta.nombre
@@ -154,9 +160,11 @@ export function normalizarPrueba(texto: string, pruebaPrincipal?: string | null)
     }
     return crudo
   }
-  // VALLAS
-  if (/vallas?/.test(f)) {
-    if (metros != null && metros >= 20 && metros <= 1000) return `Vallas ${metros} m`
+  // VALLAS («60 m vallas», «vallas 80», «60mv», «110 m v»)
+  const mv = f.match(/(\d{1,4})\s*m\s*v\b/)
+  const metrosVallas = mv ? Number(mv[1]) : metros
+  if (/vallas?|(\d{1,4})\s*m\s*v\b/.test(f)) {
+    if (metrosVallas != null && metrosVallas >= 20 && metrosVallas <= 1000) return `Vallas ${metrosVallas} m`
     return crudo
   }
   // OBSTÁCULOS (steeple)
@@ -178,12 +186,17 @@ export function normalizarPrueba(texto: string, pruebaPrincipal?: string | null)
   if (/jabalina/.test(f)) return 'Lanzamiento de jabalina'
   if (/martillo/.test(f)) return 'Lanzamiento de martillo'
   if (/clava/.test(f)) return 'Lanzamiento de clava'
-  // COMBINADAS
-  if (/decatl/.test(f)) return 'Decatlón'
-  if (/heptatl/.test(f)) return 'Heptatlón'
-  if (/pentatl/.test(f)) return 'Pentatlón'
-  // CROSS
-  if (/cross|campo a traves/.test(f)) return 'Cross country'
+  // COMBINADAS — tallos que cubren ambas ortografías: «decatlón» y «decathlon» (el «h»
+  // de la forma inglesa rompe el stem «decatl», por eso se usa el tallo sin la «l» final).
+  // «triple» (salto) se resuelve antes en la rama de SALTOS, así que no hay conflicto.
+  if (/decat/.test(f)) return 'Decatlón'
+  if (/heptat/.test(f)) return 'Heptatlón'
+  if (/octat/.test(f)) return 'Octatlón'
+  if (/tetrat/.test(f)) return 'Tetratlón'
+  if (/triat/.test(f)) return 'Triatlón'
+  if (/pentat/.test(f)) return 'Pentatlón'
+  // CROSS («cross country», «campo traviesa», «cross»)
+  if (/cross|campo\s+a?\s*traves|campo\s+traviesa/.test(f)) return 'Cross'
   // MARATÓN
   if (/media\s+maraton|half marathon/.test(f)) return 'Media maratón'
   if (/maraton/.test(f)) return 'Maratón'

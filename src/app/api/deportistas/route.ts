@@ -10,8 +10,11 @@ export async function GET(req: NextRequest) {
   const sexo = searchParams.get('sexo') ?? ''
   const deporte = searchParams.get('deporte') ?? ''
   const modalidad = searchParams.get('modalidad') ?? ''
+  // activos=1 → solo deportistas vigentes (activo y no retirado), p. ej. para el panel SEGURO
+  const soloActivos = searchParams.get('activos') === '1'
 
   const donde: Record<string, unknown> = {}
+  if (soloActivos) { donde.activo = true; donde.retirado = false }
   if (categoria) donde.categoria = categoria
   if (sexo) donde.sexo = sexo
   if (deporte) donde.deporte = deporte

@@ -15,7 +15,11 @@ export default function FormatoSeguro() {
 
   const cargar = async () => {
     setCargando(true)
-    try { setLista(await api<Deportista[]>('/api/deportistas')) } finally { setCargando(false) }
+    try {
+      // activos=1: solo deportistas vigentes — la lista SEGURO nunca muestra inactivos/retirados
+      const todos = await api<Deportista[]>('/api/deportistas?activos=1')
+      setLista(todos.filter((d) => d.activo !== false && d.retirado !== false))
+    } finally { setCargando(false) }
   }
   useEffect(() => { cargar() }, [])
 

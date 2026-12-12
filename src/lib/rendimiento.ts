@@ -14,7 +14,8 @@ export type MesSerie = {
   mejorValor: number | null; mejorMarca: string | null
   promedio: number | null; mejorPuesto: number | null
 }
-export type AnioSerie = { anio: number; valores: (number | null)[]; mejorMarca: string | null }
+export type AnioSerie = { anio: number; valores: (number | null)[]; mejorMarca: string | null; mejorValor: number | null; n: number }
+export type PuntoHistorico = { fecha: string; valor: number; marca: string; competencia: string }
 
 const mejorDe = <T extends { marcaValor: number | null; unidad: string }>(lista: T[]): T | null => {
   // solo filas con marca numérica válida: las filas sin marca (PARTICIPÓ, DNF, por validar)
@@ -35,6 +36,8 @@ export async function resumenRendimiento(depId: number) {
 }
 
 export async function analisisRendimiento(depId: number, prueba: string, anio: number) {
+  // anio = 0 → análisis integral: TODA la trayectoria del atleta en la prueba, sin recortar por año
+  const esTodos = anio === 0
   const dep = await db.deportista.findUnique({ where: { id: depId } })
   if (!dep) throw new Error('Deportista no encontrado')
   // comparación por nombre estandarizado: acepta registros guardados como "5 k", "5 KM" o "5000 m"
@@ -44,10 +47,10 @@ export async function analisisRendimiento(depId: number, prueba: string, anio: n
 
   const unidad = regs[0].unidad
   const pbReg = mejorDe(regs) // marca personal histórica
-  const delAnio = regs.filter((r) => r.fecha.getUTCFullYear() === anio)
+  const delAnio = esTodos ? regs : regs.filter((r) => r.fecha.getUTCFullYear() === anio)
   const mejorAnio = mejorDe(delAnio)
 
-  // --- serie mensual del año ---
+  // --- serie mensual del año (o agregada de todos los años en modo integral) ---
   const meses: MesSerie[] = Array.from({ length: 12 }, (_, i) => {
     const delMes = delAnio.filter((r) => r.fecha.getUTCMonth() === i)
     const mejor = mejorDe(delMes)
@@ -63,17 +66,20 @@ export async function analisisRendimiento(depId: number, prueba: string, anio: n
     }
   })
 
-  // --- comparación interanual: mejor marca de cada mes por año ---
+  // --- comparación interanual: mejor marca de cada mes por año (+ total de registros y valor) ---
   const anios = [...new Set(regs.map((r) => r.fecha.getUTCFullYear()))].sort((a, b) => a - b)
   const porAnio: AnioSerie[] = anios.map((a) => {
     const delA = regs.filter((r) => r.fecha.getUTCFullYear() === a)
+    const mejorA = mejorDe(delA)
     return {
       anio: a,
       valores: Array.from({ length: 12 }, (_, i) => {
         const mejor = mejorDe(delA.filter((r) => r.fecha.getUTCMonth() === i))
         return mejor ? Math.round(mejor.marcaValor * 100) / 100 : null
       }),
-      mejorMarca: (() => { const m = mejorDe(delA); return m ? marcaTexto(m.marcaValor, unidad) : null })(),
+      mejorMarca: mejorA ? marcaTexto(mejorA.marcaValor || 0, unidad) : null,
+      mejorValor: mejorA ? Math.round((mejorA.marcaValor || 0) * 100) / 100 : null,
+      n: delA.length,
     }
   })
 
@@ -87,8 +93,13 @@ export async function analisisRendimiento(depId: number, prueba: string, anio: n
     ) / 10
     : null
 
-  // tendencia: regresión lineal mínimos cuadrados (x = mes decimal, y = marca)
-  const puntos = delAnio.filter((r) => r.marcaValor > 0).map((r) => ({ x: r.fecha.getUTCMonth() + (r.fecha.getUTCDate() - 1) / 31, y: r.marcaValor }))
+  // tendencia: regresión lineal mínimos cuadrados (x = mes decimal desde la 1ª marca del
+  // periodo; así la pendiente siempre sale en unidades/mes, también en modo integral)
+  const inicioX = esTodos && delAnio.length ? delAnio[0].fecha.getTime() : null
+  const puntos = delAnio.filter((r) => r.marcaValor > 0).map((r) => ({
+    x: inicioX ? (r.fecha.getTime() - inicioX) / (30.44 * 24 * 3600 * 1000) : r.fecha.getUTCMonth() + (r.fecha.getUTCDate() - 1) / 31,
+    y: r.marcaValor,
+  }))
   let pendiente: number | null = null
   if (puntos.length >= 2) {
     const n = puntos.length
@@ -133,11 +144,13 @@ export async function analisisRendimiento(depId: number, prueba: string, anio: n
   const firmaTend = pendiente != null ? `${pendiente > 0 ? '+' : ''}${pendiente} ${um}/mes` : '—'
   const partes: string[] = []
   partes.push(
-    delAnio.length
-      ? `Durante ${anio}, ${nombreCompleto(dep)} (${dep.categoria}) registró ${delAnio.length} marca${delAnio.length === 1 ? '' : 's'} en ${prueba}.`
-      : `Durante ${anio} no se registraron marcas en ${prueba} para ${nombreCompleto(dep)} (${dep.categoria}).`,
+    esTodos
+      ? `A lo largo de toda su trayectoria, ${nombreCompleto(dep)} (${dep.categoria}) registra ${delAnio.length} marca${delAnio.length === 1 ? '' : 's'} en ${prueba} (primer registro ${delAnio[0].fecha.toISOString().slice(0, 10)}).`
+      : delAnio.length
+        ? `Durante ${anio}, ${nombreCompleto(dep)} (${dep.categoria}) registró ${delAnio.length} marca${delAnio.length === 1 ? '' : 's'} en ${prueba}.`
+        : `Durante ${anio} no se registraron marcas en ${prueba} para ${nombreCompleto(dep)} (${dep.categoria}).`,
   )
-  if (mejorAnio) partes.push(`La mejor marca del año fue ${marcaTexto(mejorAnio.marcaValor, unidad)} (${MESES_ES[mejorAnio.fecha.getUTCMonth()]} ${anio}, ${mejorAnio.competencia}).`)
+  if (mejorAnio) partes.push(`La mejor marca del periodo fue ${marcaTexto(mejorAnio.marcaValor, unidad)} (${MESES_ES[mejorAnio.fecha.getUTCMonth()]} ${mejorAnio.fecha.getUTCFullYear()}, ${mejorAnio.competencia}).`)
   if (pbReg && mejorAnio && pbReg.id !== mejorAnio.id) partes.push(`Respecto a su marca personal histórica (PB ${marcaTexto(pbReg.marcaValor, unidad)}, ${MESES_ES[pbReg.fecha.getUTCMonth()]} ${pbReg.fecha.getUTCFullYear()}), la brecha del año es de ${Math.abs(registros.find((r) => r.marcaValor === mejorAnio.marcaValor)?.deltaPb ?? 0)} %.`)
   else if (pbReg && mejorAnio) partes.push(`La marca del año iguala su marca personal histórica (PB ${marcaTexto(pbReg.marcaValor, unidad)}).`)
   if (progreso != null && delAnio.length >= 2) partes.push(`El progreso sobre la primera marca del año es de ${progreso > 0 ? '+' : ''}${progreso} %.`)
@@ -148,13 +161,82 @@ export async function analisisRendimiento(depId: number, prueba: string, anio: n
 
   return {
     depId, nombre: nombreCompleto(dep), categoria: dep.categoria, sexo: dep.sexo,
-    prueba, unidad, anio, nAnio: delAnio.length, nHistorico: regs.length,
+    prueba, unidad, anio, esTodos, nAnio: delAnio.length, nHistorico: regs.length,
     pb: pbReg ? { marca: marcaTexto(pbReg.marcaValor, unidad), fecha: pbReg.fecha.toISOString(), competencia: pbReg.competencia, valor: pbReg.marcaValor } : null,
     mejorAnio: mejorAnio ? { marca: marcaTexto(mejorAnio.marcaValor, unidad), fecha: mejorAnio.fecha.toISOString(), competencia: mejorAnio.competencia, valor: mejorAnio.marcaValor } : null,
     progreso, pendiente, tendencia, cv, consistencia,
     mejorPuestoAnio: puestosAnio.length ? Math.min(...puestosAnio) : null,
-    meses, porAnio, registros, historico, analisis,
+    meses, porAnio, registros, historico, serieHistorica: serieHistoricaBuild(), analisis,
+  }
+
+  // --- serie cronológica completa (evolución histórica, para el modo integral) ---
+  function serieHistoricaBuild(): PuntoHistorico[] {
+    return regs.filter((r) => r.marcaValor > 0).map((r) => ({
+      fecha: r.fecha.toISOString(), valor: Math.round((r.marcaValor || 0) * 100) / 100,
+      marca: marcaTexto(r.marcaValor || 0, unidad), competencia: r.competencia,
+    }))
   }
 }
 
 export type AnalisisRend = Awaited<ReturnType<typeof analisisRendimiento>>
+
+// ---------- comparación entre deportistas (2 a 4) en una misma prueba ----------
+
+export type AtletaComparado = {
+  id: number; nombre: string; categoria: string; sexo: string; pruebaPrincipal: string | null
+  unidad: 'seg' | 'm'
+  pb: { marca: string; valor: number; fecha: string } | null            // PB histórica (todas las temporadas)
+  mejorPeriodo: { marca: string; valor: number; fecha: string; competencia: string } | null
+  n: number                                                             // registros en el periodo comparado
+  progreso: number | null                                               // 1ª → mejor del periodo (%)
+  porAnio: { anio: number; mejorValor: number | null; mejorMarca: string | null; n: number }[]
+  registros: { fecha: string; valor: number; marca: string; competencia: string; anio: number }[]
+}
+
+// anio = 0 → comparar TODAS las temporadas (cada atleta aporta su serie cronológica completa);
+// anio > 0 → comparar solo ese año entre los atletas.
+export async function compararDeportistas(ids: number[], prueba: string, anio: number) {
+  const esTodos = anio === 0
+  const atletas: AtletaComparado[] = []
+  for (const id of ids) {
+    const dep = await db.deportista.findUnique({ where: { id } })
+    if (!dep) continue
+    const todosReg = await db.resultado.findMany({ where: { deportistaId: id }, orderBy: { fecha: 'asc' } })
+    const dePrueba = todosReg.filter((r) => normalizarPrueba(r.prueba, dep.prueba ?? null) === prueba)
+    if (!dePrueba.length) continue
+    const unidad: 'seg' | 'm' = dePrueba[0].unidad === 'm' ? 'm' : 'seg'
+    const delPeriodo = esTodos ? dePrueba : dePrueba.filter((r) => r.fecha.getUTCFullYear() === anio)
+    const pb = mejorDe(dePrueba)
+    const mejorP = mejorDe(delPeriodo)
+    const primero = delPeriodo.find((r) => r.marcaValor > 0) ?? null
+    const progreso = primero && mejorP && primero.marcaValor > 0
+      ? Math.round(
+        (unidad === 'seg'
+          ? ((primero.marcaValor - mejorP.marcaValor) / primero.marcaValor) * 100
+          : ((mejorP.marcaValor - primero.marcaValor) / primero.marcaValor) * 100) * 10,
+      ) / 10
+      : null
+    const aniosAtleta = [...new Set(dePrueba.map((r) => r.fecha.getUTCFullYear()))].sort((a, b) => a - b)
+    atletas.push({
+      id: dep.id, nombre: nombreCompleto(dep), categoria: dep.categoria, sexo: dep.sexo, pruebaPrincipal: dep.prueba ?? null,
+      unidad,
+      pb: pb ? { marca: marcaTexto(pb.marcaValor || 0, unidad), valor: pb.marcaValor || 0, fecha: pb.fecha.toISOString() } : null,
+      mejorPeriodo: mejorP ? { marca: marcaTexto(mejorP.marcaValor || 0, unidad), valor: mejorP.marcaValor || 0, fecha: mejorP.fecha.toISOString(), competencia: mejorP.competencia } : null,
+      n: delPeriodo.length,
+      progreso,
+      porAnio: aniosAtleta.map((a) => {
+        const delA = dePrueba.filter((r) => r.fecha.getUTCFullYear() === a)
+        const m = mejorDe(delA)
+        return { anio: a, mejorValor: m ? Math.round((m.marcaValor || 0) * 100) / 100 : null, mejorMarca: m ? marcaTexto(m.marcaValor || 0, unidad) : null, n: delA.length }
+      }),
+      registros: delPeriodo.filter((r) => r.marcaValor > 0).map((r) => ({
+        fecha: r.fecha.toISOString(), valor: Math.round((r.marcaValor || 0) * 100) / 100,
+        marca: marcaTexto(r.marcaValor || 0, unidad), competencia: r.competencia, anio: r.fecha.getUTCFullYear(),
+      })),
+    })
+  }
+  if (!atletas.length) throw new Error('Ninguno de los deportistas seleccionados tiene registros en esa prueba (revisa el nombre exacto de la prueba)')
+  if (new Set(atletas.map((a) => a.unidad)).size > 1) throw new Error('Los deportistas comparan unidades distintas en esta prueba; no es comparable')
+  const anios = [...new Set(atletas.flatMap((a) => a.porAnio.map((p) => p.anio)))].sort((a, b) => a - b)
+  return { prueba, unidad: atletas[0].unidad, anio, esTodos, anios, atletas }
+}

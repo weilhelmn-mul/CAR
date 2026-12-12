@@ -4,12 +4,14 @@ import { esErrorCuota, respuestaErrorDB } from '@/lib/errores-db'
 
 // GET /api/rendimiento?depId=X                      → pruebas y años disponibles
 // GET /api/rendimiento?depId=X&prueba=Y&anio=Z      → análisis técnico completo
+// GET /api/rendimiento?depId=X&prueba=Y&anio=TODOS  → análisis integral (toda la trayectoria)
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const depId = Number(searchParams.get('depId'))
   if (!depId) return NextResponse.json({ error: 'Falta depId' }, { status: 400 })
   const prueba = searchParams.get('prueba') ?? ''
-  const anio = Number(searchParams.get('anio')) || new Date().getUTCFullYear()
+  const refAnio = searchParams.get('anio') ?? ''
+  const anio = refAnio === 'TODOS' ? 0 : Number(refAnio) || new Date().getUTCFullYear()
   try {
     if (!prueba) return NextResponse.json(await resumenRendimiento(depId))
     return NextResponse.json(await analisisRendimiento(depId, prueba, anio))
