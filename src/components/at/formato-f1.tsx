@@ -152,9 +152,9 @@ export default function FormatoF1() {
       {cargando ? <div className="rounded-xl border bg-white p-10 text-center text-sm text-slate-500">Cargando…</div> : (
         <>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Kpi titulo="Deportistas" valor={filas.length} />
-            <Kpi titulo="Asistencia promedio" valor={`${prom(filas.map((f) => f.asistencia)) ?? '—'} %`} />
-            <Kpi titulo="Cumplimiento promedio" valor={`${prom(filas.map((f) => f.cumplimiento)) ?? '—'} %`} />
+            <Kpi compacto titulo="Deportistas" valor={filas.length} />
+            <Kpi compacto titulo="Asistencia promedio" valor={`${prom(filas.map((f) => f.asistencia)) ?? '—'} %`} />
+            <Kpi compacto titulo="Cumplimiento promedio" valor={`${prom(filas.map((f) => f.cumplimiento)) ?? '—'} %`} />
           </div>
 
           <div className="rounded-xl border bg-white p-3 shadow-sm">
