@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { esErrorCuota, respuestaErrorDB } from '@/lib/errores-db'
-import { normalizarPrueba } from '@/lib/pruebas'
+import { especialidadDe, normalizarPrueba } from '@/lib/pruebas'
+
+// Texto que describe varias pruebas a la vez (no se renombra automáticamente)
+const esTextoMulti = (t: string) => /[;,/()]|\s+y\s+/.test(t)
 
 // GET: informe de variantes — lista cada nombre de prueba distinto guardado en la base,
 // cuántos registros tiene y a qué nombre estándar del catálogo se mapearía. Sirve para
@@ -33,7 +36,7 @@ export async function GET() {
         }
         const contexto = [...contextos.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
         const estandarizada = normalizarPrueba(nombre, contexto)
-        return { nombre, n, estandarizada, esVariante: estandarizada !== nombre }
+        return { nombre, n, estandarizada, esVariante: estandarizada !== nombre, esMulti: esTextoMulti(nombre) }
       })
       .sort((a, b) => Number(b.esVariante) - Number(a.esVariante) || b.n - a.n || a.nombre.localeCompare(b.nombre))
 
@@ -45,7 +48,7 @@ export async function GET() {
     const principales = [...pruebaDeps.entries()]
       .map(([nombre, n]) => {
         const estandarizada = normalizarPrueba(nombre)
-        return { nombre, n, estandarizada, esVariante: estandarizada !== nombre }
+        return { nombre, n, estandarizada, esVariante: estandarizada !== nombre, esMulti: esTextoMulti(nombre) }
       })
       .sort((a, b) => Number(b.esVariante) - Number(a.esVariante) || b.n - a.n || a.nombre.localeCompare(b.nombre))
 
@@ -89,13 +92,22 @@ export async function POST() {
     }
 
     let deportistasActualizados = 0
+    const omitidos: { deportista: string; prueba: string; motivo: string }[] = []
     for (const d of deps) {
-      const nuevo = d.prueba ? normalizarPrueba(String(d.prueba)) : null
-      if (nuevo && nuevo !== d.prueba) {
+      const crudo = String(d.prueba ?? '').trim()
+      if (!crudo) continue
+      const nuevo = normalizarPrueba(crudo)
+      // La prueba principal solo se renombra si el texto describe UNA sola prueba del
+      // catálogo. Los textos multi-prueba («10000 m, media maratón y maratón», «Fondo y
+      // 3000 m obstáculos»…) se conservan y se informan: renombrarlos automáticamente
+      // podría cambiar la especialidad real del atleta. Se revisan en la ficha 360.
+      if (nuevo && nuevo !== crudo && !esTextoMulti(crudo) && especialidadDe(nuevo)) {
         await db.deportista.update({ where: { id: d.id }, data: { prueba: nuevo } })
         deportistasActualizados++
         const clave = `Prueba principal "${d.prueba}" → "${nuevo}"`
         detalle.set(clave, (detalle.get(clave) ?? 0) + 1)
+      } else if (nuevo !== crudo && esTextoMulti(crudo)) {
+        omitidos.push({ deportista: `${d.apellidoPaterno} ${d.apellidoMaterno} ${d.nombres}`.trim(), prueba: crudo, motivo: 'El texto describe varias pruebas: revisar y elegir una sola en la ficha 360' })
       }
     }
 
@@ -103,6 +115,7 @@ export async function POST() {
       ok: true,
       resultadosActualizados,
       deportistasActualizados,
+      omitidos,
       detalle: [...detalle.entries()].map(([cambio, n]) => ({ cambio, n })).sort((a, b) => b.n - a.n),
     })
   } catch (e) {

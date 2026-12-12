@@ -200,6 +200,13 @@ export function normalizarPrueba(texto: string, pruebaPrincipal?: string | null)
   // MARATÓN
   if (/media\s+maraton|half marathon/.test(f)) return 'Media maratón'
   if (/maraton/.test(f)) return 'Maratón'
+  // DISTANCIA CON CALIFICADOR SUELTO («1500m-mayores», «400m-juveniles», «5000 m - serie 2»):
+  // si el prefijo es una distancia pura y se normaliza a un nombre estándar, se usa ese.
+  const conCalif = f.match(/^(\d{1,6}(?:[.,]\d{1,4})?\s*(?:km|kilometros|k|mts|metros|m)?)\s*[-–]\s*\S/)
+  if (conCalif) {
+    const normPrefijo = normalizarPrueba(conCalif[1], pruebaPrincipal)
+    if (especialidadDe(normPrefijo)) return normPrefijo
+  }
   // DISTANCIAS PURAS ("5000 m", "5k", "5 KM", "5000mts", "1500")
   if (metros != null && metros >= 20 && esDistanciaPura(f)) {
     if (metros >= 20500 && metros <= 21500) return 'Media maratón'

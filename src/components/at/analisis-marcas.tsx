@@ -43,7 +43,7 @@ function Subtitulo({ children }: { children: React.ReactNode }) {
 
 const Fuerte = ({ children }: { children: React.ReactNode }) => <strong className="font-semibold text-slate-900">{children}</strong>
 
-type FilaInforme = { nombre: string; n: number; estandarizada: string; esVariante: boolean }
+type FilaInforme = { nombre: string; n: number; estandarizada: string; esVariante: boolean; esMulti?: boolean }
 type InformeVariantes = {
   totalRegistros: number; totalPruebas: number; variantes: number; registrosAfectados: number
   pruebas: FilaInforme[]; variantesPrincipales: FilaInforme[]
@@ -66,10 +66,11 @@ export default function AnalisisMarcas() {
     if (!confirm('Se renombrarán en la base las pruebas escritas con variantes («5 k», «5 KM», «5000mts»…) al nombre estándar del catálogo. ¿Continuar?')) return
     setNormCargando(true)
     try {
-      const r = await api<{ resultadosActualizados: number; deportistasActualizados: number; detalle: { cambio: string; n: number }[] }>('/api/admin/normalizar-pruebas', { method: 'POST' })
+      const r = await api<{ resultadosActualizados: number; deportistasActualizados: number; omitidos?: { deportista: string; prueba: string; motivo: string }[]; detalle: { cambio: string; n: number }[] }>('/api/admin/normalizar-pruebas', { method: 'POST' })
       setNormDetalle(r.detalle)
-      if (r.resultadosActualizados + r.deportistasActualizados === 0) toast({ title: 'Todo ya está estandarizado', description: 'No se encontró ninguna variante por renombrar.' })
-      else toast({ title: 'Nombres normalizados', description: `${r.resultadosActualizados} resultado(s) y ${r.deportistasActualizados} prueba(s) principal(es) renombrados al estándar.` })
+      const omitidos = r.omitidos?.length ?? 0
+      if (r.resultadosActualizados + r.deportistasActualizados === 0) toast({ title: 'Todo ya está estandarizado', description: omitidos ? `${omitidos} prueba(s) principal(es) multi-prueba requieren revisión manual en la ficha 360.` : 'No se encontró ninguna variante por renombrar.' })
+      else toast({ title: 'Nombres normalizados', description: `${r.resultadosActualizados} resultado(s) y ${r.deportistasActualizados} prueba(s) principal(es) renombrados al estándar${omitidos ? `; ${omitidos} omitido(s) por describir varias pruebas (revisar en ficha 360)` : ''}.` })
     } catch (e) {
       toast({ title: 'No se pudo normalizar', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' })
     } finally { setNormCargando(false) }
@@ -129,7 +130,9 @@ export default function AnalisisMarcas() {
                       <tr key={`p-${p.nombre}`} className={i % 2 ? 'bg-white' : ''}>
                         <td className="border px-2 py-1.5 font-medium">{p.nombre} <span className="text-[10px] text-slate-400">(prueba principal del deportista)</span></td>
                         <td className="border px-2 py-1.5 text-center">{p.n}</td>
-                        <td className="border px-2 py-1.5 text-red-900">{p.estandarizada}</td>
+                        <td className="border px-2 py-1.5 text-red-900">
+                          {p.esMulti ? <span className="text-amber-700">Contiene varias pruebas — revisar y elegir una sola en la ficha 360</span> : p.estandarizada}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
