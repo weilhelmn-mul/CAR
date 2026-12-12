@@ -184,23 +184,38 @@ export type AnalisisRend = Awaited<ReturnType<typeof analisisRendimiento>>
 
 export type AtletaComparado = {
   id: number; nombre: string; categoria: string; sexo: string; pruebaPrincipal: string | null
+  edad: number | null                                                   // para la proyección de carrera (semáforo IA)
   unidad: 'seg' | 'm'
   pb: { marca: string; valor: number; fecha: string } | null            // PB histórica (todas las temporadas)
   mejorPeriodo: { marca: string; valor: number; fecha: string; competencia: string } | null
   n: number                                                             // registros en el periodo comparado
   progreso: number | null                                               // 1ª → mejor del periodo (%)
+  cv: number | null                                                     // consistencia: coeficiente de variación (%) del periodo
+  mejorPuesto: number | null                                            // mejor puesto del periodo
+  aniosActivos: number                                                  // temporadas con registros en la prueba
   porAnio: { anio: number; mejorValor: number | null; mejorMarca: string | null; n: number }[]
   registros: { fecha: string; valor: number; marca: string; competencia: string; anio: number }[]
 }
 
+// edad en años cumplidos (servidor)
+const edadDe = (fn: Date | null): number | null => {
+  if (!fn) return null
+  const h = new Date()
+  let e = h.getUTCFullYear() - fn.getUTCFullYear()
+  if (h.getUTCMonth() < fn.getUTCMonth() || (h.getUTCMonth() === fn.getUTCMonth() && h.getUTCDate() < fn.getUTCDate())) e--
+  return e
+}
+
 // anio = 0 → comparar TODAS las temporadas (cada atleta aporta su serie cronológica completa);
-// anio > 0 → comparar solo ese año entre los atletas.
+// anio > 0 → comparar solo ese año entre los atletas. Solo deportistas ACTIVOS (los inactivos
+// o retirados se excluyen automáticamente).
 export async function compararDeportistas(ids: number[], prueba: string, anio: number) {
   const esTodos = anio === 0
   const atletas: AtletaComparado[] = []
   for (const id of ids) {
     const dep = await db.deportista.findUnique({ where: { id } })
     if (!dep) continue
+    if (!dep.activo || dep.retirado) continue // punto 1 de la auditoría: solo atletas en estado activo
     const todosReg = await db.resultado.findMany({ where: { deportistaId: id }, orderBy: { fecha: 'asc' } })
     const dePrueba = todosReg.filter((r) => normalizarPrueba(r.prueba, dep.prueba ?? null) === prueba)
     if (!dePrueba.length) continue
@@ -217,13 +232,24 @@ export async function compararDeportistas(ids: number[], prueba: string, anio: n
       ) / 10
       : null
     const aniosAtleta = [...new Set(dePrueba.map((r) => r.fecha.getUTCFullYear()))].sort((a, b) => a - b)
+    // consistencia (CV %) de las marcas del periodo y mejor puesto del periodo
+    const valsP = delPeriodo.filter((r) => r.marcaValor > 0).map((r) => r.marcaValor)
+    const cv = valsP.length >= 2 ? (() => {
+      const m = valsP.reduce((a, b) => a + b, 0) / valsP.length
+      const sd = Math.sqrt(valsP.reduce((a, b) => a + (b - m) ** 2, 0) / valsP.length)
+      return Math.round((sd / m) * 1000) / 10
+    })() : null
+    const puestosP = delPeriodo.map((r) => r.puesto).filter((p): p is number => !!p)
     atletas.push({
       id: dep.id, nombre: nombreCompleto(dep), categoria: dep.categoria, sexo: dep.sexo, pruebaPrincipal: dep.prueba ?? null,
+      edad: edadDe(dep.fechaNacimiento),
       unidad,
       pb: pb ? { marca: marcaTexto(pb.marcaValor || 0, unidad), valor: pb.marcaValor || 0, fecha: pb.fecha.toISOString() } : null,
       mejorPeriodo: mejorP ? { marca: marcaTexto(mejorP.marcaValor || 0, unidad), valor: mejorP.marcaValor || 0, fecha: mejorP.fecha.toISOString(), competencia: mejorP.competencia } : null,
       n: delPeriodo.length,
-      progreso,
+      progreso, cv,
+      mejorPuesto: puestosP.length ? Math.min(...puestosP) : null,
+      aniosActivos: aniosAtleta.length,
       porAnio: aniosAtleta.map((a) => {
         const delA = dePrueba.filter((r) => r.fecha.getUTCFullYear() === a)
         const m = mejorDe(delA)
@@ -239,4 +265,46 @@ export async function compararDeportistas(ids: number[], prueba: string, anio: n
   if (new Set(atletas.map((a) => a.unidad)).size > 1) throw new Error('Los deportistas comparan unidades distintas en esta prueba; no es comparable')
   const anios = [...new Set(atletas.flatMap((a) => a.porAnio.map((p) => p.anio)))].sort((a, b) => a - b)
   return { prueba, unidad: atletas[0].unidad, anio, esTodos, anios, atletas }
+}
+
+// ---------- panel «Disponibles» del comparador: deportistas ACTIVOS con registros en una prueba ----------
+
+export type DisponiblePrueba = {
+  id: number; nombre: string; categoria: string; sexo: string; edad: number | null
+  pruebaPrincipal: string | null; n: number
+  mejorMarca: string | null; mejorValor: number | null
+  anios: number[]
+}
+
+/** Deportistas en estado activo (excluye inactivos y retirados) con marcas en la prueba pedida. */
+export async function disponiblesPrueba(prueba: string) {
+  const q = String(prueba ?? '').trim()
+  if (!q) return { prueba: q, anios: [] as number[], atletas: [] as DisponiblePrueba[] }
+  const deps = await db.deportista.findMany({ where: { activo: true, retirado: false }, orderBy: { apellidoPaterno: 'asc' } })
+  const todos = await db.resultado.findMany({ orderBy: { fecha: 'asc' } })
+  const porDep = new Map<number, typeof todos>()
+  for (const r of todos) {
+    const l = porDep.get(r.deportistaId) ?? []
+    l.push(r)
+    porDep.set(r.deportistaId, l)
+  }
+  const atletas: DisponiblePrueba[] = []
+  const anios = new Set<number>()
+  for (const dep of deps) {
+    const objetivo = normalizarPrueba(q, dep.prueba ?? null)
+    if (!objetivo) continue
+    const dePrueba = (porDep.get(dep.id) ?? []).filter((r) => normalizarPrueba(r.prueba, dep.prueba ?? null) === objetivo)
+    if (!dePrueba.length) continue
+    const m = mejorDe(dePrueba)
+    const aniosDep = [...new Set(dePrueba.map((r) => r.fecha.getUTCFullYear()))].sort((a, b) => a - b)
+    aniosDep.forEach((a) => anios.add(a))
+    atletas.push({
+      id: dep.id, nombre: nombreCompleto(dep), categoria: dep.categoria, sexo: dep.sexo, edad: edadDe(dep.fechaNacimiento),
+      pruebaPrincipal: dep.prueba ?? null, n: dePrueba.length,
+      mejorMarca: m ? marcaTexto(m.marcaValor || 0, m.unidad) : null,
+      mejorValor: m ? Math.round((m.marcaValor || 0) * 100) / 100 : null,
+      anios: aniosDep,
+    })
+  }
+  return { prueba: q, anios: [...anios].sort((a, b) => b - a), atletas }
 }

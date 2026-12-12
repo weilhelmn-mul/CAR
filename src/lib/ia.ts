@@ -155,7 +155,7 @@ export type TipoIA =
   | 'f3_objetivos' | 'f3_testControles' | 'f3_detallePreparacion' | 'f3_competencias'
   | 'f3_cumplimientoObjetivos' | 'f3_evaluacionGeneral'
   | 'f1_textos' | 'f1_seccion' | 'f1_observaciones' | 'f8' | 'f9'
-  | 'informe_analisis' | 'ficha_informe' | 'chat'
+  | 'informe_analisis' | 'ficha_informe' | 'comparativa' | 'chat'
 
 const CAMPOS_F3: Record<string, { titulo: string; instruccion: string; ext: string }> = {
   f3_objetivos: { titulo: 'OBJETIVOS Y METAS DE LA PREPARACIÓN', instruccion: 'Redacta los objetivos y metas de la preparación del deportista para el mes indicado (2–4 objetivos concretos coherentes con su etapa, prueba y contenido ya escrito en el formato). Numéralos.', ext: '120–180 palabras' },
@@ -264,6 +264,17 @@ export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): {
       sistema: 'Elaboras informes técnicos de análisis deportivo consolidado para la DINADAF-IPD.',
       usuario: `Datos estadísticos del periodo: ${JSON.stringify(datos, null, 1)}\n\nRedacta un INFORME DE ANÁLISIS DEPORTIVO del periodo en texto plano con esta estructura:\n1) GENERALIDADES DEL PERIODO\n2) COMPOSICIÓN DEL GRUPO (categorías, sexo, deporte)\n3) RENDIMIENTO: MEJORES MARCAS Y PROGRESOS (cita deportistas y marcas de los datos)\n4) ASPECTOS DESTACADOS\n5) DIFICULTADES OBSERVADAS\n6) RECOMENDACIONES TÉCNICAS\nUsa solo los datos entregados. 250–400 palabras.`,
       json: false,
+    }
+  }
+
+  if (tipo === 'comparativa') {
+    const enfoque = datos.enfoque === 'continuidad'
+      ? 'ENFOQUE «EVALUACIÓN DE CONTINUIDAD / RETIRO»: evalúa la proyección de carrera de cada atleta combinando edad, evolución por temporadas, consistencia y regularidad competitiva; recomienda mantener continuidad, reevaluar el plan de entrenamiento o considerar transición/retiro.'
+      : 'ENFOQUE «OPTIMIZACIÓN DE RENDIMIENTO»: analiza fortalezas y debilidades técnicas por atleta según sus KPIs (mejor marca, consistencia, progresión, regularidad, mejor puesto) y propone orientaciones de entrenamiento específicas para la prueba comparada.'
+    return {
+      sistema: 'Elaboras informes técnicos comparativos de rendimiento para el cuerpo técnico del CAR Cusco (IPD-DINADAF), a partir del análisis poligonal de KPIs entre deportistas de una misma prueba.',
+      usuario: `Datos de la comparación (prueba, temporadas y KPIs por atleta; en pruebas de tiempo «seg» la marca menor es mejor, en «m» la mayor): ${JSON.stringify(datos.comparacion ?? {}, null, 1)}\n\n${enfoque}\n\nRedacta en JSON válido (sin markdown) con esta forma EXACTA:\n{"resumen": "3-6 frases ejecutivas que analicen la tendencia histórica y comparativa del grupo citando nombres, marcas y Δ%", "recomendaciones": [{"nombre": "<nombre EXACTO del atleta>", "texto": "2-4 frases: fortalezas, debilidades y sugerencia de entrenamiento según su prueba"}], "semaforo": [{"nombre": "<nombre EXACTO>", "nivel": "VERDE" | "AMARILLO" | "ROJO", "titulo": "Mantener continuidad" | "Reevaluar plan de entrenamiento" | "Considerar transición o retiro", "razon": "1-2 frases justificando con los datos y la edad"}]}\nReglas: UNA recomendación y UNA entrada de semáforo por CADA atleta de la lista, con su nombre exacto. Semáforo de proyección: VERDE curva de mejora sostenida o estable con margen de edad; AMARILLO meseta, indicadores mixtos o caída puntual; ROJO declive sostenido en varias temporadas o edad sin proyección en la prueba. USA SOLO los datos entregados; no inventes marcas, fechas ni lesiones.`,
+      json: true,
     }
   }
 

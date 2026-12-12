@@ -3,15 +3,15 @@
 // ANÁLISIS DE RENDIMIENTO — dos modos:
 //   1. INDIVIDUAL: serie mensual por año, análisis integral («TODA LA TRAYECTORIA»),
 //      comparación interanual, evolución por años, tendencia, consistencia y exportación.
-//   2. COMPARAR: 2 a 4 deportistas en una misma prueba, en un mismo año o en todas
-//      las temporadas, con gráfico cronológico, mejor marca por año y tabla resumen.
+//   2. COMPARAR: dashboard dedicado (comparador.tsx) — transfer box con arrastrar y soltar,
+//      radar poligonal dinámico, evolución/barras, tabla con ranking e informe con IA.
 import { useEffect, useState } from 'react'
-import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, CartesianGrid, BarChart, Bar } from 'recharts'
+import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { Loader2 } from 'lucide-react'
 import { Kpi, TituloSeccion, api, useDeportistas, BotonesExportar } from './ui-at'
 import { TooltipEst, LeyendaLineas, GraficoBarras } from './charts'
 import { MESES_ES } from '@/lib/periodos'
-import { CATALOGO } from '@/lib/pruebas'
+import Comparador from './comparador'
 
 type Resumen = { pruebas: string[]; anios: number[] }
 
@@ -30,17 +30,6 @@ type Analisis = {
   analisis: string
 }
 
-type AtletaComp = {
-  id: number; nombre: string; categoria: string; sexo: string; pruebaPrincipal: string | null
-  unidad: 'seg' | 'm'
-  pb: { marca: string; valor: number; fecha: string } | null
-  mejorPeriodo: { marca: string; valor: number; fecha: string; competencia: string } | null
-  n: number; progreso: number | null
-  porAnio: { anio: number; mejorValor: number | null; mejorMarca: string | null; n: number }[]
-  registros: { fecha: string; valor: number; marca: string; competencia: string; anio: number }[]
-}
-type Comparacion = { prueba: string; unidad: 'seg' | 'm'; anio: number; esTodos: boolean; anios: number[]; atletas: AtletaComp[] }
-
 // Variables que el usuario puede elegir para comparar en los gráficos
 const VARIABLES = [
   { key: 'mejorValor', etiqueta: 'MEJOR MARCA' },
@@ -49,8 +38,6 @@ const VARIABLES = [
   { key: 'mejorPuesto', etiqueta: 'MEJOR PUESTO' },
 ] as const
 type VariableKey = (typeof VARIABLES)[number]['key']
-
-const PALETA_COMP = ['#b91c1c', '#0284c7', '#ca8a04', '#166534']
 
 const colorTend = (t: string) => (t === 'MEJORA' ? 'bg-green-100 text-green-800' : t === 'RETROCESO' ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-600')
 
@@ -89,14 +76,6 @@ export default function Rendimiento() {
   const [cargando, setCargando] = useState(false)
   const [errorCarga, setErrorCarga] = useState<string | null>(null)
 
-  // ===== modo comparar =====
-  const [pruebaComp, setPruebaComp] = useState('')
-  const [selComp, setSelComp] = useState<number[]>([])
-  const [anioComp, setAnioComp] = useState('TODOS')
-  const [comparacion, setComparacion] = useState<Comparacion | null>(null)
-  const [compCargando, setCompCargando] = useState(false)
-  const [compError, setCompError] = useState<string | null>(null)
-
   useEffect(() => {
     if (!depId) { setResumen(null); setPrueba(''); setAnalisis(null); return }
     api<Resumen>(`/api/rendimiento?depId=${depId}`).then((r) => {
@@ -116,22 +95,6 @@ export default function Rendimiento() {
       .finally(() => { if (vive) setCargando(false) })
     return () => { vive = false }
   }, [depId, prueba, anio])
-
-  useEffect(() => {
-    if (selComp.length < 2 || !pruebaComp.trim()) { setComparacion(null); setCompError(null); return }
-    let vive = true
-    setCompCargando(true)
-    setCompError(null)
-    api<Comparacion>(`/api/rendimiento/comparar?ids=${selComp.join(',')}&prueba=${encodeURIComponent(pruebaComp.trim())}&anio=${anioComp}`)
-      .then((c) => { if (vive) setComparacion(c) })
-      .catch((e) => { if (vive) { setComparacion(null); setCompError(e instanceof Error ? e.message : 'Error de conexión con el servidor') } })
-      .finally(() => { if (vive) setCompCargando(false) })
-    return () => { vive = false }
-  }, [selComp, pruebaComp, anioComp])
-
-  const toggleComp = (id: number) => {
-    setSelComp((s) => (s.includes(id) ? s.filter((x) => x !== id) : s.length >= 4 ? s : [...s, id]))
-  }
 
   const esTodos = anio === 'TODOS'
 
@@ -156,26 +119,6 @@ export default function Rendimiento() {
     return fila
   })
   const aniosOrden = (analisis?.porAnio ?? []).map((a) => String(a.anio))
-
-  // ===== comparador: datos para los gráficos =====
-  const atletasComp = comparacion?.atletas ?? []
-  const fechasUnion = [...new Set(atletasComp.flatMap((a) => a.registros.map((r) => r.fecha)))].sort()
-  const filasCrono = fechasUnion.map((f) => {
-    const fila: Record<string, string | number | null> = { f: etiquetaFecha(f) }
-    atletasComp.forEach((a) => {
-      const r = a.registros.find((x) => x.fecha === f)
-      if (r) fila[`a${a.id}`] = r.valor
-    })
-    return fila
-  })
-  const filasAnioComp = (comparacion?.anios ?? []).map((y) => {
-    const fila: Record<string, string | number | null> = { anio: String(y) }
-    atletasComp.forEach((a) => {
-      const p = a.porAnio.find((x) => x.anio === y)
-      if (p && p.mejorValor != null) fila[`a${a.id}`] = p.mejorValor
-    })
-    return fila
-  })
 
   const invertirEje = variable === 'mejorPuesto' // puesto 1 es mejor
 
@@ -404,142 +347,8 @@ export default function Rendimiento() {
         </>
       )}
 
-      {/* ================= MODO COMPARAR ================= */}
-      {modo === 'comparar' && (
-        <>
-          <div className="rounded-xl border bg-white p-4 shadow-sm">
-            <TituloSeccion>Comparar 2 a 4 deportistas en una misma prueba — en un mismo año o en todas las temporadas</TituloSeccion>
-            <div className="flex flex-wrap items-center gap-2">
-              <div>
-                <input
-                  list="lista-pruebas-comp"
-                  className="h-9 w-56 rounded-md border border-slate-300 bg-white px-3 text-sm"
-                  placeholder="Prueba (ej. 5000 m)…"
-                  value={pruebaComp}
-                  onChange={(e) => setPruebaComp(e.target.value)}
-                />
-                <datalist id="lista-pruebas-comp">
-                  {CATALOGO.map((p) => <option key={p.nombre} value={p.nombre} />)}
-                </datalist>
-              </div>
-              <select className="h-9 w-44 rounded-md border border-slate-300 bg-white px-3 text-sm" value={anioComp} onChange={(e) => setAnioComp(e.target.value)}>
-                <option value="TODOS">TODAS LAS TEMPORADAS</option>
-                {(comparacion?.anios ?? []).map((a) => <option key={a} value={a}>AÑO {a}</option>)}
-              </select>
-              <span className="text-xs text-slate-500">{selComp.length}/4 seleccionados</span>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {lista.map((d) => {
-                const sel = selComp.includes(d.id)
-                return (
-                  <button
-                    key={d.id}
-                    onClick={() => toggleComp(d.id)}
-                    className={`rounded-full px-3 py-1 text-xs font-semibold border ${sel ? 'bg-red-800 border-red-800 text-white' : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'}`}
-                    title={d.prueba ? `Prueba principal: ${d.prueba}` : ''}
-                  >
-                    {d.apellidoPaterno} {d.nombres.split(' ')[0]}{d.prueba ? ` · ${d.prueba}` : ''}
-                  </button>
-                )
-              })}
-            </div>
-            {selComp.length < 2 && <p className="pt-2 text-xs text-slate-400">Selecciona al menos 2 deportistas (hasta 4) y escribe la prueba. El nombre debe coincidir con el catálogo; usa el autocompletado.</p>}
-            {selComp.length >= 2 && comparacion && !compCargando && (
-              <p className="pt-2 text-xs text-slate-500">
-                {selComp.length} seleccionado(s) · {atletasComp.length} con registros en {comparacion.prueba}
-                {selComp.length > atletasComp.length && ' (los demás no tienen marcas en esa prueba)'}
-              </p>
-            )}
-          </div>
-
-          {compCargando && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-red-800" /></div>}
-          {compError && !compCargando && <p className="rounded-xl border border-red-200 bg-red-50 p-8 text-center text-sm text-red-900 shadow-sm">{compError}</p>}
-
-          {comparacion && !compCargando && (
-            <>
-              {/* ===== Tabla resumen (indicadores por atleta) ===== */}
-              <div className="rounded-xl border bg-white p-4 shadow-sm">
-                <TituloSeccion accion={<span className="text-[11px] font-semibold text-slate-500">{comparacion.prueba} · {comparacion.esTodos ? 'todas las temporadas' : `año ${comparacion.anio}`}</span>}>
-                  Indicadores comparados — PB histórica, mejor marca del periodo y progreso
-                </TituloSeccion>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[720px] text-xs">
-                    <thead>
-                      <tr className="bg-red-50 text-left text-red-900">
-                        {['DEPORTISTA', 'CAT.', 'PB HISTÓRICA', 'MEJOR DEL PERIODO', 'REGISTROS', 'PROGRESO'].map((h) => <th key={h} className="border px-2 py-1.5 font-bold">{h}</th>)}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {atletasComp.map((a, i) => (
-                        <tr key={a.id} className={i % 2 ? 'bg-slate-50' : ''}>
-                          <td className="border px-2 py-1.5 font-medium">
-                            <span className="mr-2 inline-block h-2.5 w-2.5 rounded-full" style={{ background: PALETA_COMP[i % PALETA_COMP.length] }} />
-                            {a.nombre}
-                          </td>
-                          <td className="border px-2 py-1.5 text-center">{a.categoria}</td>
-                          <td className="border px-2 py-1.5 text-center font-bold text-red-900">{a.pb?.marca ?? '—'}{a.pb && <span className="block text-[10px] font-normal text-slate-400">{a.pb.fecha.slice(0, 10)}</span>}</td>
-                          <td className="border px-2 py-1.5 text-center font-bold">{a.mejorPeriodo?.marca ?? '—'}{a.mejorPeriodo && <span className="block text-[10px] font-normal text-slate-400">{a.mejorPeriodo.competencia.slice(0, 30)} · {a.mejorPeriodo.fecha.slice(0, 10)}</span>}</td>
-                          <td className="border px-2 py-1.5 text-center">{a.n}</td>
-                          <td className={`border px-2 py-1.5 text-center font-semibold ${a.progreso == null ? 'text-slate-400' : a.progreso > 0 ? 'text-green-700' : a.progreso === 0 ? 'text-slate-600' : 'text-red-700'}`}>
-                            {a.progreso == null ? '—' : `${a.progreso > 0 ? '+' : ''}${a.progreso} %`}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="pt-1 text-[11px] text-slate-400">{comparacion.unidad === 'seg' ? 'En pruebas de tiempo la marca menor es mejor (progreso positivo = bajó su tiempo).' : 'En pruebas de distancia la marca mayor es mejor.'}</p>
-              </div>
-
-              {/* ===== Gráfico cronológico (una línea por atleta) ===== */}
-              <div className="rounded-xl border bg-white p-4 shadow-sm">
-                <TituloSeccion>Evolución cronológica de las marcas — {comparacion.esTodos ? 'todas las temporadas' : `año ${comparacion.anio}`}</TituloSeccion>
-                <div className="h-56 sm:h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={filasCrono} margin={{ top: 8, right: 12, bottom: 0, left: -14 }}>
-                      {grid}
-                      <XAxis dataKey="f" axisLine={{ stroke: '#e2e8f0' }} tickLine={false} interval="preserveStartEnd" tick={{ fontSize: 11, fill: '#64748b' }} />
-                      <YAxis axisLine={false} tickLine={false} width={40} domain={['auto', 'auto']} tick={{ fontSize: 11, fill: '#64748b' }} />
-                      <TooltipEst />
-                      {atletasComp.map((a, i) => (
-                        <Line
-                          key={a.id} type="monotone" dataKey={`a${a.id}`}
-                          name={`${a.nombre.split(' ').slice(0, 2).join(' ')} (${a.categoria})`}
-                          stroke={PALETA_COMP[i % PALETA_COMP.length]} strokeWidth={2.5} connectNulls
-                          dot={{ r: 3, strokeWidth: 0, fill: PALETA_COMP[i % PALETA_COMP.length] }} activeDot={{ r: 5 }}
-                        />
-                      ))}
-                    </LineChart>
-                  </ResponsiveContainer>
-                  <LeyendaLineas items={atletasComp.map((a, i) => ({ clave: a.nombre, color: PALETA_COMP[i % PALETA_COMP.length] }))} />
-                </div>
-                <p className="pt-1 text-[11px] text-slate-400">Cada punto es una marca con fecha; la línea conecta las marcas de cada atleta para visualizar la progresión.</p>
-              </div>
-
-              {/* ===== Mejor marca por año (barras agrupadas) ===== */}
-              {comparacion.anios.length > 0 && (
-                <div className="rounded-xl border bg-white p-4 shadow-sm">
-                  <TituloSeccion>Mejor marca por año — comparación entre temporadas</TituloSeccion>
-                  <div className="h-56 sm:h-64">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={filasAnioComp} margin={{ top: 14, right: 10, bottom: 0, left: -10 }}>
-                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef2f7" />
-                        <XAxis dataKey="anio" interval={0} axisLine={{ stroke: '#e2e8f0' }} tickLine={false} tick={{ fontSize: 11, fill: '#64748b' }} />
-                        <YAxis allowDecimals={false} axisLine={false} tickLine={false} width={40} tick={{ fontSize: 11, fill: '#64748b' }} />
-                        <TooltipEst />
-                        {atletasComp.map((a, i) => (
-                          <Bar key={a.id} dataKey={`a${a.id}`} name={a.nombre.split(' ').slice(0, 2).join(' ')} fill={PALETA_COMP[i % PALETA_COMP.length]} radius={[4, 4, 0, 0]} maxBarSize={40} />
-                        ))}
-                      </BarChart>
-                    </ResponsiveContainer>
-                    <LeyendaLineas items={atletasComp.map((a, i) => ({ clave: a.nombre, color: PALETA_COMP[i % PALETA_COMP.length] }))} />
-                  </div>
-                </div>
-              )}
-            </>
-          )}
-        </>
-      )}
+      {/* ================= MODO COMPARAR (dashboard dedicado) ================= */}
+      {modo === 'comparar' && <Comparador />}
     </div>
   )
 }

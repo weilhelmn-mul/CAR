@@ -192,6 +192,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ json: await pedirJSON<Record<string, string>>(sistema, usuario, modeloSel) })
     }
 
+    if (tipo === 'comparativa') {
+      // informe comparativo de rendimiento / continuidad sobre los atletas seleccionados
+      const cmp = (b.comparacion ?? null) as { atletas?: unknown[] } | null
+      if (!cmp || !Array.isArray(cmp.atletas) || !cmp.atletas.length) {
+        return NextResponse.json({ error: 'Faltan los datos de la comparación para el informe' }, { status: 400 })
+      }
+      const enfoque = b.enfoque === 'continuidad' ? 'continuidad' : 'rendimiento'
+      const { sistema, usuario } = construirPrompt('comparativa', { comparacion: cmp, enfoque })
+      return NextResponse.json({ json: await pedirJSON<{ resumen: string; recomendaciones: unknown[]; semaforo: unknown[] }>(sistema, usuario, modeloSel) })
+    }
+
     if (tipo === 'informe_analisis') {
       const tipoP = (String(b.tipoPeriodo ?? 'MENSUAL')) as TipoPeriodo
       const ref = String(b.ref ?? refMes)
