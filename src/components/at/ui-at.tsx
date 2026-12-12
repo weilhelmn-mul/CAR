@@ -71,15 +71,15 @@ export function SelectorModeloIA() {
 }
 
 export function Kpi({ titulo, valor, detalle, icono, compacto }: { titulo: string; valor: string | number; detalle?: string; icono?: React.ReactNode; compacto?: boolean }) {
-  // compacto: letra a la mitad (título 12px→6px, valor 24px→12px) — lo pide el AT-F1
+  // compacto: letra al 60% del tamaño normal (valor 24px→14.4px, título 12px→7.2px) — AT-F1 (50% pedido + 20% más grande)
   return (
     <div className="rounded-xl border bg-white p-4 shadow-sm">
       <div className="flex items-center justify-between">
-        <p className={`${compacto ? 'text-[6px]' : 'text-xs'} font-medium uppercase tracking-wide text-slate-500`}>{titulo}</p>
+        <p className={`${compacto ? 'text-[7.2px]' : 'text-xs'} font-medium uppercase tracking-wide text-slate-500`}>{titulo}</p>
         {icono && <span className="text-red-800">{icono}</span>}
       </div>
-      <p className={`mt-1 ${compacto ? 'text-xs' : 'text-2xl'} font-bold text-slate-900`}>{valor}</p>
-      {detalle && <p className={`mt-0.5 ${compacto ? 'text-[6px]' : 'text-xs'} text-slate-500`}>{detalle}</p>}
+      <p className={`mt-1 ${compacto ? 'text-[14.4px]' : 'text-2xl'} font-bold text-slate-900`}>{valor}</p>
+      {detalle && <p className={`mt-0.5 ${compacto ? 'text-[7.2px]' : 'text-xs'} text-slate-500`}>{detalle}</p>}
     </div>
   )
 }
