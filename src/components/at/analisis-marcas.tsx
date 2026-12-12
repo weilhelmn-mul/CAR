@@ -42,7 +42,7 @@ export default function AnalisisMarcas() {
   return (
     <div className="space-y-4">
       <div className="rounded-xl border bg-white p-4 shadow-sm">
-        <TituloSeccion><span className="inline-flex items-center gap-2"><BookOpen className="h-4 w-4 text-red-800" /> Análisis del Rendimiento Atlético por Marcas</TituloSeccion>
+        <TituloSeccion><span className="inline-flex items-center gap-2"><BookOpen className="h-4 w-4 text-red-800" /> Análisis del Rendimiento Atlético por Marcas</span></TituloSeccion>
         <Parrafo>
           El análisis del rendimiento en atletismo a partir de las marcas (tiempos, distancias, alturas y puntos) se aborda desde dos frentes complementarios:
           la <Fuerte>comparación entre pruebas</Fuerte> mediante tablas de puntuación y modelos probabilísticos, y el <Fuerte>estudio de la evolución</Fuerte> de
