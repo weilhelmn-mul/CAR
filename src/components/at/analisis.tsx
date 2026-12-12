@@ -12,6 +12,7 @@ import AnalisisMarcas from './analisis-marcas'
 
 type Estad = {
   etiqueta: string; activos: number; pad: number; ingresos: number; resultados: number
+  stale?: boolean
   medallas: { oro: number; plata: number; bronce: number; total: number }
   porCategoria: { clave: string; total: number }[]
   porSexo: { clave: string; total: number }[]
@@ -28,12 +29,17 @@ export default function Analisis() {
   const ref = tipo === 'ANUAL' ? mes.slice(0, 4) : mes
   const [est, setEst] = useState<Estad | null>(null)
   const [cargando, setCargando] = useState(true)
+  const [errorCarga, setErrorCarga] = useState<string | null>(null)
   const [informe, setInforme] = useState('')
   const [iaCargando, setIaCargando] = useState(false)
 
   useEffect(() => {
     setCargando(true)
-    api<Estad>(`/api/estadisticas?tipo=${tipo}&ref=${ref}`).then(setEst).catch(() => null).finally(() => setCargando(false))
+    setErrorCarga(null)
+    api<Estad>(`/api/estadisticas?tipo=${tipo}&ref=${ref}`)
+      .then(setEst)
+      .catch((e) => { setEst(null); setErrorCarga(e instanceof Error ? e.message : 'Error de conexión con el servidor') })
+      .finally(() => setCargando(false))
     setInforme('')
   }, [tipo, ref])
 
@@ -83,9 +89,19 @@ export default function Analisis() {
       {cargando ? (
         <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-red-800" /></div>
       ) : !est ? (
-        <p className="py-16 text-center text-sm text-slate-500">No se pudo calcular el análisis.</p>
+        <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-900 shadow-sm">
+          <p className="font-bold">No se pudo calcular el análisis.</p>
+          {errorCarga && <p className="mt-2 leading-relaxed">{errorCarga}</p>}
+          <p className="mt-2 text-xs text-red-700">Intente de nuevo en unos minutos; si el mensaje persiste, revise la conexión con la base de datos.</p>
+        </div>
       ) : (
         <>
+          {est.stale && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900">
+              <b>Cuota diaria de Firestore agotada:</b> se muestran los últimos datos guardados en caché.
+              El análisis se volverá a calcular automáticamente cuando Google restablezca la cuota (3:00 a. m., hora de Lima).
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Kpi titulo="Deportistas activos" valor={est.activos} />
             <Kpi titulo="Con seguro PAD" valor={est.pad} detalle={`${est.activos ? Math.round((est.pad / est.activos) * 100) : 0} %`} />

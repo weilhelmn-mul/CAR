@@ -55,6 +55,7 @@ export default function Rendimiento() {
   const [resumen, setResumen] = useState<Resumen | null>(null)
   const [analisis, setAnalisis] = useState<Analisis | null>(null)
   const [cargando, setCargando] = useState(false)
+  const [errorCarga, setErrorCarga] = useState<string | null>(null)
 
   useEffect(() => {
     if (!depId) { setResumen(null); setPrueba(''); setAnalisis(null); return }
@@ -65,12 +66,13 @@ export default function Rendimiento() {
   }, [depId])
 
   useEffect(() => {
-    if (!depId || !prueba) { setAnalisis(null); return }
+    if (!depId || !prueba) { setAnalisis(null); setErrorCarga(null); return }
     let vive = true
     setCargando(true)
+    setErrorCarga(null)
     api<Analisis>(`/api/rendimiento?depId=${depId}&prueba=${encodeURIComponent(prueba)}&anio=${anio}`)
       .then((a) => { if (vive) setAnalisis(a) })
-      .catch(() => { if (vive) setAnalisis(null) })
+      .catch((e) => { if (vive) { setAnalisis(null); setErrorCarga(e instanceof Error ? e.message : 'Error de conexión con el servidor') } })
       .finally(() => { if (vive) setCargando(false) })
     return () => { vive = false }
   }, [depId, prueba, anio])
@@ -129,7 +131,8 @@ export default function Rendimiento() {
 
       {depId && cargando && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-red-800" /></div>}
 
-      {depId && !cargando && !analisis && <p className="rounded-xl border bg-white p-8 text-center text-sm text-slate-500 shadow-sm">El deportista no tiene registros suficientes para este análisis.</p>}
+      {depId && !cargando && errorCarga && !analisis && <p className="rounded-xl border border-red-200 bg-red-50 p-8 text-center text-sm text-red-900 shadow-sm">{errorCarga}</p>}
+      {depId && !cargando && !analisis && !errorCarga && <p className="rounded-xl border bg-white p-8 text-center text-sm text-slate-500 shadow-sm">El deportista no tiene registros suficientes para este análisis.</p>}
 
       {analisis && !cargando && (
         <>

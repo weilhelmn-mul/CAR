@@ -1,6 +1,7 @@
 // Agregación estadística para análisis deportivo (solo servidor)
 import { db } from '@/lib/db'
 import { generacionDatos } from './version-datos'
+import { esErrorCuota } from './errores-db'
 import { rangoPeriodo, periodoAnterior, MESES_ES, marcaTexto, nombreCompleto, type TipoPeriodo } from './periodos'
 
 export type MejorFila = {
@@ -16,26 +17,36 @@ export type MejorFila = {
 const TTL_CACHE_MS = 10 * 60 * 1000
 const cacheLecturas = new Map<string, { gen: number; t: number; valor: unknown }>()
 
-async function conCache<T>(clave: string, consulta: () => Promise<T>): Promise<T> {
+// Devuelve { v: valor, stale: true } cuando la consulta falló por cuota diaria de
+// Firestore agotada pero existe un respaldo en caché (aunque caducado): el análisis
+// sigue mostrando los últimos datos conocidos en vez de "No se pudo calcular".
+async function conCache<T>(clave: string, consulta: () => Promise<T>): Promise<{ v: T; stale: boolean }> {
   const gen = generacionDatos()
   const c = cacheLecturas.get(clave)
-  if (c && c.gen === gen && Date.now() - c.t < TTL_CACHE_MS) return c.valor as T
-  const valor = await consulta()
-  cacheLecturas.set(clave, { gen, t: Date.now(), valor })
-  return valor
+  if (c && c.gen === gen && Date.now() - c.t < TTL_CACHE_MS) return { v: c.valor as T, stale: false }
+  try {
+    const valor = await consulta()
+    cacheLecturas.set(clave, { gen, t: Date.now(), valor })
+    return { v: valor, stale: false }
+  } catch (e) {
+    if (esErrorCuota(e) && c) return { v: c.valor as T, stale: true }
+    throw e
+  }
 }
 
 export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, deportistaId?: number) {
   const r = rangoPeriodo(tipo, ref)
   const rPrev = rangoPeriodo(tipo, periodoAnterior(tipo, ref))
 
-  const [todos, resultados, resultadosPrev] = await Promise.all([
+  const [todosC, resultadosC, resultadosPrevC] = await Promise.all([
     conCache('deportistas:todos', () => db.deportista.findMany({ orderBy: [{ activo: 'desc' }, { orden: 'asc' }] })),
     conCache(`resultados:${tipo}:${ref}:${deportistaId ?? ''}`, () =>
       db.resultado.findMany({ where: { fecha: { gte: r.desde, lt: r.hasta }, ...(deportistaId ? { deportistaId } : {}) }, include: { deportista: true }, orderBy: { fecha: 'asc' } })),
     conCache(`resultados-prev:${tipo}:${ref}:${deportistaId ?? ''}`, () =>
       db.resultado.findMany({ where: { fecha: { gte: rPrev.desde, lt: rPrev.hasta }, ...(deportistaId ? { deportistaId } : {}) } })),
   ])
+  const todos = todosC.v, resultados = resultadosC.v, resultadosPrev = resultadosPrevC.v
+  const stale = todosC.stale || resultadosC.stale || resultadosPrevC.stale
 
   const activos = todos.filter((d) => d.activo && !d.retirado)
   const fuente = deportistaId ? todos.filter((d) => d.id === deportistaId) : activos
@@ -120,6 +131,9 @@ export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, depor
 
   return {
     etiqueta: r.etiqueta, tipo, ref,
+    // true cuando la cuota diaria de Firestore estaba agotada y los agregados
+    // salieron del último respaldo en caché (datos no necesariamente al día)
+    stale,
     totalDeportistas: todos.length, activos: activos.length,
     pad: activos.filter((d) => d.pad).length,
     ingresos, resultados: resultados.length,

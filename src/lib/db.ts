@@ -15,6 +15,7 @@ import { PrismaClient } from '@prisma/client'
 import { getApps, initializeApp, cert, type App } from 'firebase-admin/app'
 import { getFirestore, type Firestore, type QueryDocumentSnapshot } from 'firebase-admin/firestore'
 import { marcarCambioDatos, generacionDatos } from './version-datos'
+import { esErrorCuota } from './errores-db'
 
 // ----------------------------------------------------------------------------
 // Caché de lecturas Firestore (protege la cuota diaria gratuita: 50 000 lecturas)
@@ -30,9 +31,17 @@ async function lecturaCacheada<T>(clave: string, consulta: () => Promise<T>): Pr
   const gen = generacionDatos()
   const c = cacheLecturas.get(clave)
   if (c && c.gen === gen && Date.now() - c.t < TTL_CACHE_MS) return c.valor as T
-  const valor = await consulta()
-  cacheLecturas.set(clave, { gen, t: Date.now(), valor })
-  return valor
+  try {
+    const valor = await consulta()
+    cacheLecturas.set(clave, { gen, t: Date.now(), valor })
+    return valor
+  } catch (e) {
+    // Cuota diaria de Firestore agotada: sirve el último dato conocido (aunque
+    // caducado) en vez de fallar, para que la aplicación siga usable. Si no hay
+    // respaldo, el error sube y la API responde 429 con la explicación.
+    if (esErrorCuota(e) && c) return c.valor as T
+    throw e
+  }
 }
 
 const URL_BD = (process.env.DATABASE_URL ?? '').trim()
