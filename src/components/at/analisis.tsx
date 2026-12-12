@@ -2,15 +2,17 @@
 
 // ANÁLISIS DEPORTIVO — panel de población por periodo + análisis de rendimiento técnico
 import { useEffect, useState } from 'react'
-import { Loader2, Table2 } from 'lucide-react'
+import { Loader2, Table2, Medal, Trophy } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Kpi, TituloSeccion, api, cuerpoIA, SelectorMes, BotonesExportar, BotonIA, PALETA, PALETA_SEXO } from './ui-at'
 import { GraficoBarras, GraficoDonut } from './charts'
 import type { TipoPeriodo } from '@/lib/periodos'
 import Rendimiento from './rendimiento'
+import AnalisisMarcas from './analisis-marcas'
 
 type Estad = {
   etiqueta: string; activos: number; pad: number; ingresos: number; resultados: number
+  medallas: { oro: number; plata: number; bronce: number; total: number }
   porCategoria: { clave: string; total: number }[]
   porSexo: { clave: string; total: number }[]
   porDeporte: { clave: string; total: number }[]
@@ -54,9 +56,11 @@ export default function Analisis() {
       <TabsList className="mb-4 flex h-auto flex-wrap gap-1 bg-white p-1 shadow-sm">
         <TabsTrigger value="poblacion" className="data-[state=active]:bg-red-800 data-[state=active]:text-white">Población y periodo</TabsTrigger>
         <TabsTrigger value="rendimiento" className="data-[state=active]:bg-red-800 data-[state=active]:text-white">Rendimiento por deportista</TabsTrigger>
+        <TabsTrigger value="marcas" className="data-[state=active]:bg-red-800 data-[state=active]:text-white">Análisis por marcas</TabsTrigger>
       </TabsList>
 
       <TabsContent value="rendimiento"><Rendimiento /></TabsContent>
+      <TabsContent value="marcas"><AnalisisMarcas /></TabsContent>
 
       <TabsContent value="poblacion">
     <div className="space-y-4">
@@ -87,6 +91,27 @@ export default function Analisis() {
             <Kpi titulo="Con seguro PAD" valor={est.pad} detalle={`${est.activos ? Math.round((est.pad / est.activos) * 100) : 0} %`} />
             <Kpi titulo="Ingresos del periodo" valor={est.ingresos} />
             <Kpi titulo="Resultados registrados" valor={est.resultados} />
+          </div>
+
+          <div className="rounded-xl border bg-white p-4 shadow-sm">
+            <TituloSeccion>Medallas del periodo</TituloSeccion>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {([
+                { k: 'oro', n: 'ORO', v: est.medallas.oro, chip: 'bg-amber-50 text-amber-800 border-amber-300', ic: 'text-amber-500' },
+                { k: 'plata', n: 'PLATA', v: est.medallas.plata, chip: 'bg-slate-100 text-slate-700 border-slate-300', ic: 'text-slate-400' },
+                { k: 'bronce', n: 'BRONCE', v: est.medallas.bronce, chip: 'bg-orange-50 text-orange-800 border-orange-300', ic: 'text-orange-600' },
+                { k: 'total', n: 'TOTALES', v: est.medallas.total, chip: 'bg-red-50 text-red-900 border-red-300', ic: 'text-red-800' },
+              ] as const).map((m) => (
+                <div key={m.k} className={`flex items-center gap-3 rounded-lg border p-3 ${m.chip}`}>
+                  {m.k === 'total' ? <Trophy className={`h-8 w-8 shrink-0 ${m.ic}`} /> : <Medal className={`h-8 w-8 shrink-0 ${m.ic}`} />}
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wide">{m.n}</p>
+                    <p className="text-2xl font-bold leading-tight">{m.v}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <p className="mt-2 text-xs text-slate-500">Se cuentan los resultados del periodo con puesto registrado: 1° = oro, 2° = plata, 3° = bronce.</p>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">

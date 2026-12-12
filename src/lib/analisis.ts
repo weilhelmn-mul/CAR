@@ -111,11 +111,19 @@ export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, depor
 
   const ingresos = todos.filter((d) => d.fechaIngreso && d.fechaIngreso >= r.desde && d.fechaIngreso < r.hasta).length
 
+  // medallas del periodo según el puesto registrado en cada resultado: 1 = oro, 2 = plata, 3 = bronce
+  const medallas = {
+    oro: resultados.filter((res) => res.puesto === 1).length,
+    plata: resultados.filter((res) => res.puesto === 2).length,
+    bronce: resultados.filter((res) => res.puesto === 3).length,
+  }
+
   return {
     etiqueta: r.etiqueta, tipo, ref,
     totalDeportistas: todos.length, activos: activos.length,
     pad: activos.filter((d) => d.pad).length,
     ingresos, resultados: resultados.length,
+    medallas: { ...medallas, total: medallas.oro + medallas.plata + medallas.bronce },
     porCategoria: contar((d) => d.categoria),
     porSexo: contar((d) => d.sexo),
     porDeporte: contar((d) => d.deporte),
