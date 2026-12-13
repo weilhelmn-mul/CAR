@@ -18,7 +18,9 @@ export default function FormatoSeguro() {
     try {
       // activos=1: solo deportistas vigentes — la lista SEGURO nunca muestra inactivos/retirados
       const todos = await api<Deportista[]>('/api/deportistas?activos=1')
-      setLista(todos.filter((d) => d.activo !== false && d.retirado !== false))
+      // defensa en profundidad: excluir solo los inactivos/retirados explícitos
+      // (retirado=false significa NO retirado — nunca filtrar con `!== false`)
+      setLista(todos.filter((d) => d.activo !== false && d.retirado !== true))
     } finally { setCargando(false) }
   }
   useEffect(() => { cargar() }, [])
