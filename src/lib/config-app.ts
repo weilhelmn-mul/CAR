@@ -132,13 +132,19 @@ export async function guardarConfigApp(patch: Partial<ConfigApp>): Promise<Confi
   return nuevo
 }
 
-/** Proveedor de IA activo con clave configurada, o null si no hay (usará el entorno). */
-export async function proveedorIAActivo(): Promise<ProveedorIA | null> {
+/**
+ * Proveedores de IA usables ordenados: primero el activo y luego los demás
+ * (respaldos), todos con URL base, clave y modelo configurados. La IA los
+ * intenta en orden: si el activo falla (cuota, clave, saturación), usa el
+ * siguiente automáticamente.
+ */
+export async function proveedoresIAOrdenados(): Promise<ProveedorIA[]> {
   try {
     const cfg = await leerConfigApp()
-    return cfg.iaProveedores.find((p) => p.activo && p.baseUrl && p.apiKey && p.modelo) ?? null
+    const usables = cfg.iaProveedores.filter((p) => p.baseUrl && p.apiKey && p.modelo)
+    return [...usables.filter((p) => p.activo), ...usables.filter((p) => !p.activo)]
   } catch {
-    return null // ante error de configuración se cae al proveedor por entorno
+    return [] // ante error de configuración se cae al proveedor por entorno
   }
 }
 

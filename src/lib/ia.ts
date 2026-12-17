@@ -3,7 +3,7 @@
 import ZAI from 'z-ai-web-dev-sdk'
 import type { ZAIConfig } from 'z-ai-web-dev-sdk'
 import { idModeloValido } from './modelos-ia'
-import { proveedorIAActivo, type ProveedorIA } from './config-app'
+import { proveedoresIAOrdenados, type ProveedorIA } from './config-app'
 
 // En Vercel (y cualquier servidor sin archivo .z-ai-config) el cliente se
 // construye con variables de entorno. El SDK exige baseUrl + apiKey y este
@@ -126,16 +126,21 @@ export async function llamarProveedor(p: ProveedorIA, sistemaExtra: string, usua
 }
 
 export async function pedirTexto(sistemaExtra: string, usuario: string, modeloSolicitado?: string): Promise<string> {
-  // 1) proveedor personalizado activo (Configuración) — su modelo manda, porque
-  //    cada proveedor gratuito tiene su propio catálogo de modelos
-  const proveedor = await proveedorIAActivo()
-  if (proveedor) {
+  // 1) proveedores personalizados (Configuración): primero el activo y, si
+  //    falla (cuota, clave, saturación, caída), se intenta automáticamente con
+  //    los respaldos configurados en el orden guardado.
+  const lista = await proveedoresIAOrdenados()
+  let falloPrincipal: string | null = null
+  for (const proveedor of lista) {
     try {
-      return await llamarProveedor(proveedor, sistemaExtra, usuario)
+      return await llamarProveedor(proveedor, sistemaExtra, usuario, 45_000)
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
-      throw new Error(mensajeAmigableIA(msg, proveedor.nombre))
+      if (falloPrincipal === null) falloPrincipal = msg
     }
+  }
+  if (lista.length && falloPrincipal !== null) {
+    throw new Error(mensajeAmigableIA(falloPrincipal, lista[0].nombre))
   }
   // 2) proveedor por variables de entorno / gateway interno (comportamiento original)
   const zai = await obtenerCliente()
