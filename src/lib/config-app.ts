@@ -112,7 +112,22 @@ export async function guardarConfigApp(patch: Partial<ConfigApp>): Promise<Confi
   }
   const fsFirestore = firestore()
   if (!fsFirestore) escribirJsonLocal(nuevo)
-  else await fsFirestore.collection('config').doc('app').set(nuevo as never)
+  else {
+    // Firestore rechaza valores undefined: solo se escriben los campos presentes
+    const cuerpo: Record<string, unknown> = {
+      iaProveedores: nuevo.iaProveedores.map((p) => ({
+        id: p.id, nombre: p.nombre, baseUrl: p.baseUrl, apiKey: p.apiKey, modelo: p.modelo, activo: p.activo,
+      })),
+      actualizado: nuevo.actualizado,
+    }
+    if (nuevo.credenciales) {
+      cuerpo.credenciales = {
+        usuario: nuevo.credenciales.usuario ?? '',
+        contrasenaHash: nuevo.credenciales.contrasenaHash ?? '',
+      }
+    }
+    await fsFirestore.collection('config').doc('app').set(cuerpo as never)
+  }
   cache = { valor: nuevo, t: Date.now() }
   return nuevo
 }
