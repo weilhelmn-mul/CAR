@@ -35,7 +35,7 @@ export function pistaClaveInvalida(nombre: string, baseUrl: string, apiKey: stri
   let extra = ''
   // casos cruzados típicos: la clave es válida pero de OTRO proveedor
   if (!/openrouter/i.test(`${nombre} ${baseUrl}`) && /^sk-or-/i.test(clave)) {
-    extra = ' Esta clave parece de OpenRouter (sk-or-…): para usarla, edite este proveedor y ponga la URL base https://openrouter.ai/api/v1 con un modelo con sufijo «:free» (p. ej. meta-llama/llama-3.3-70b-instruct:free).'
+    extra = ' Esta clave parece de OpenRouter (sk-or-…): para usarla, edite este proveedor y ponga la URL base https://openrouter.ai/api/v1 con un modelo con sufijo «:free» (p. ej. nvidia/nemotron-3.5-lightning:free).'
   } else if (!/gemini|google/i.test(`${nombre} ${baseUrl}`) && /^AIza/i.test(clave)) {
     extra = ' Esta clave parece de Google Gemini (AIza…): para usarla, elija la plantilla «Google Gemini (AI Studio)».'
   } else if (!/groq/i.test(`${nombre} ${baseUrl}`) && /^gsk_/i.test(clave)) {
