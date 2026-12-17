@@ -1,9 +1,9 @@
 'use client'
 
 // SISTEMA DE GESTIÓN DE FORMATOS AT · IPD DINADAF — CAR CUSCO
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { LayoutDashboard, Users, FileText, BarChart3, Bot, FileSignature } from 'lucide-react'
+import { LayoutDashboard, Users, FileText, BarChart3, Bot, FileSignature, Settings } from 'lucide-react'
 import { SelectorModeloIA } from './ui-at'
 import Inicio from './inicio'
 import Deportistas from './deportistas'
@@ -11,10 +11,17 @@ import Formatos from './formatos'
 import Analisis from './analisis'
 import Asistente from './asistente'
 import Firmas from './firmas'
+import Configuracion from './configuracion'
 
 export default function Principal() {
   const [tab, setTab] = useState('inicio')
   const [depIdFicha, setDepIdFicha] = useState<number | null>(null)
+  // La única cuenta del sistema es la del administrador; si algún día existiera
+  // otro rol (guardado al iniciar sesión) la pestaña se oculta para ese usuario.
+  const [esAdmin, setEsAdmin] = useState(true)
+  useEffect(() => {
+    try { const r = localStorage.getItem('car_rol'); if (r && r !== 'administrador') setEsAdmin(false) } catch { /* sin almacenamiento */ }
+  }, [])
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-100">
@@ -46,6 +53,7 @@ export default function Principal() {
             <TabsTrigger value="analisis" className="data-[state=active]:bg-red-800 data-[state=active]:text-white"><BarChart3 className="h-4 w-4" /> Análisis deportivo</TabsTrigger>
             <TabsTrigger value="firmas" className="data-[state=active]:bg-red-800 data-[state=active]:text-white"><FileSignature className="h-4 w-4" /> Firmas</TabsTrigger>
             <TabsTrigger value="asistente" className="data-[state=active]:bg-red-800 data-[state=active]:text-white"><Bot className="h-4 w-4" /> Asistente IA</TabsTrigger>
+            {esAdmin && <TabsTrigger value="configuracion" className="data-[state=active]:bg-red-800 data-[state=active]:text-white"><Settings className="h-4 w-4" /> Configuración</TabsTrigger>}
           </TabsList>
           <TabsContent value="inicio"><Inicio onAbrirFicha={(id) => { setDepIdFicha(id); setTab('deportistas') }} onIrA={setTab} /></TabsContent>
           <TabsContent value="deportistas"><Deportistas depIdFicha={depIdFicha} setDepIdFicha={setDepIdFicha} /></TabsContent>
@@ -53,6 +61,7 @@ export default function Principal() {
           <TabsContent value="analisis"><Analisis /></TabsContent>
           <TabsContent value="firmas"><Firmas /></TabsContent>
           <TabsContent value="asistente"><Asistente /></TabsContent>
+          {esAdmin && <TabsContent value="configuracion"><Configuracion /></TabsContent>}
         </Tabs>
       </main>
 

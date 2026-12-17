@@ -21,6 +21,9 @@ export default function Login() {
         body: JSON.stringify({ usuario, contrasena }),
       })
       if (res.ok) {
+        // el rol (administrador) habilita la pestaña Configuración en el sistema
+        const d = await res.json().catch(() => ({}))
+        try { localStorage.setItem('car_rol', String(d.rol ?? 'administrador')) } catch { /* almacenamiento no disponible */ }
         window.location.href = '/'
         return
       }

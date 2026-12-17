@@ -3,6 +3,7 @@
 import ZAI from 'z-ai-web-dev-sdk'
 import type { ZAIConfig } from 'z-ai-web-dev-sdk'
 import { idModeloValido } from './modelos-ia'
+import { proveedorIAActivo, type ProveedorIA } from './config-app'
 
 // En Vercel (y cualquier servidor sin archivo .z-ai-config) el cliente se
 // construye con variables de entorno. El SDK exige baseUrl + apiKey y este
@@ -60,7 +61,83 @@ function quitarCercas(texto: string): string {
   return t.trim()
 }
 
+// ---------------------------------------------------------------------------
+// Proveedor personalizado (pestaña Configuración, solo administrador): API
+// compatible con OpenAI (Groq, Gemini, OpenRouter, Mistral, Cerebras, GitHub
+// Models, abliteration…). Llamada directa con fetch, sin el SDK de z-ai.
+// ---------------------------------------------------------------------------
+
+/** Traduce errores técnicos a mensajes útiles en español. */
+export function mensajeAmigableIA(msg: string, proveedor: string): string {
+  if (/402|insufficient.?credit|billing|credit.?balance|crédito/i.test(msg)) {
+    return `El proveedor de IA «${proveedor}» no tiene créditos disponibles (facturación pendiente). Recargue los créditos del proveedor o cambie a un proveedor gratuito en Configuración.`
+  }
+  if (/401|403|invalid.*(api)?key|unauthorized|authentication|no auth/i.test(msg)) {
+    return `La API key fue rechazada por «${proveedor}». Verifíquela (o renuévela) en Configuración → Proveedores de IA.`
+  }
+  if (/429|rate.?limit|too many request|quota/i.test(msg)) {
+    return `«${proveedor}» alcanzó el límite de peticiones del plan gratuito. Espere unos minutos e intente de nuevo.`
+  }
+  if (/404|model.*(not|no).*(found|exist)|does not exist|decommissioned/i.test(msg)) {
+    return `El modelo configurado no existe (o ya no está disponible) en «${proveedor}». Corrija el nombre del modelo en Configuración.`
+  }
+  if (/timeout|abort|deadline/i.test(msg)) {
+    return `«${proveedor}» tardó demasiado en responder. Intente de nuevo o elija un modelo más rápido.`
+  }
+  if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|network/i.test(msg)) {
+    return `No se pudo conectar con «${proveedor}» (endpoint no accesible desde el servidor). Verifique la URL base en Configuración.`
+  }
+  return msg.length > 300 ? `${msg.slice(0, 300)}…` : msg
+}
+
+type RespuestaOpenAI = { choices?: { message?: { content?: string } }[] }
+
+/** Llamada chat/completions estándar (compatible OpenAI) al proveedor dado. */
+export async function llamarProveedor(p: ProveedorIA, sistemaExtra: string, usuario: string, tiempoMs = 55_000): Promise<string> {
+  const url = `${p.baseUrl.replace(/\/+$/, '')}/chat/completions`
+  const cabeceras: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${p.apiKey}`,
+  }
+  if (/openrouter/i.test(p.baseUrl)) {
+    cabeceras['HTTP-Referer'] = 'https://car-pink-mu.vercel.app'
+    cabeceras['X-Title'] = 'Sistema de Gestion de Formatos AT - CAR Cusco'
+  }
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: cabeceras,
+    body: JSON.stringify({
+      model: p.modelo,
+      messages: [
+        { role: 'system', content: `${SISTEMA_BASE}\n\n${sistemaExtra}` },
+        { role: 'user', content: usuario },
+      ],
+    }),
+    signal: AbortSignal.timeout(tiempoMs),
+  })
+  if (!res.ok) {
+    const cuerpo = await res.text().catch(() => '')
+    throw new Error(`HTTP ${res.status}${cuerpo ? `: ${cuerpo.slice(0, 400)}` : ''}`)
+  }
+  const datos = (await res.json()) as RespuestaOpenAI
+  const contenido = datos.choices?.[0]?.message?.content ?? ''
+  if (!contenido.trim()) throw new Error('Respuesta vacía del modelo')
+  return quitarCercas(contenido)
+}
+
 export async function pedirTexto(sistemaExtra: string, usuario: string, modeloSolicitado?: string): Promise<string> {
+  // 1) proveedor personalizado activo (Configuración) — su modelo manda, porque
+  //    cada proveedor gratuito tiene su propio catálogo de modelos
+  const proveedor = await proveedorIAActivo()
+  if (proveedor) {
+    try {
+      return await llamarProveedor(proveedor, sistemaExtra, usuario)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      throw new Error(mensajeAmigableIA(msg, proveedor.nombre))
+    }
+  }
+  // 2) proveedor por variables de entorno / gateway interno (comportamiento original)
   const zai = await obtenerCliente()
   // prioridad: modelo elegido en la interfaz (validado) → ZAI_MODELO del servidor.
   // La API pública exige "model"; la interna no lo necesita: si no hay ninguno

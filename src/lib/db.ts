@@ -414,3 +414,11 @@ for (const nombre of Object.keys(COLECCIONES)) {
 }
 
 export const db = dbSalida as unknown as PrismaClient
+
+/** Backend de datos activo: 'firestore' | 'prisma'. */
+export const MODO_BACKEND = MODO
+
+/** Cliente Firestore administrativo (para módulos fuera del adaptador, p. ej. config/app). */
+export function firestoreAdmin(): Firestore {
+  return firestore()
+}
