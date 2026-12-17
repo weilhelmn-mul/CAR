@@ -3,12 +3,12 @@ import { db } from '@/lib/db'
 import { respuestaErrorDB } from '@/lib/errores-db'
 import {
   exportSeguro, exportAlimentacion, exportF3, exportF1, exportF8, exportF9,
-  exportAnalisis, exportFicha, exportRendimiento, type DatosF1, type FichaData,
+  exportAnalisis, exportFicha, exportRendimiento, exportTrayectoria, type DatosF1, type FichaData,
 } from '@/lib/excel'
 import { armarConsolidadoF1 } from '@/lib/f1-consolidado'
 import { xlsxAPdf } from '@/lib/pdf'
 import { calcularEstadisticas } from '@/lib/analisis'
-import { analisisRendimiento } from '@/lib/rendimiento'
+import { analisisRendimiento, trayectoriaDeportista } from '@/lib/rendimiento'
 import { infoQuincena, MESES_ES, nombreCompleto, HORARIO_DEFAULT, type TipoPeriodo } from '@/lib/periodos'
 
 type FirmaReg = { id: number; clave: string; imagen: string; formatos: string; activo: boolean }
@@ -118,9 +118,16 @@ export async function GET(req: NextRequest) {
       const refAnioR = searchParams.get('anio') ?? ''
       const anioR = refAnioR === 'TODOS' ? 0 : Number(refAnioR) || new Date().getUTCFullYear()
       if (!depIdR || !pruebaR) return Response.json({ error: 'Faltan depId o prueba' }, { status: 400 })
-      const rend = await analisisRendimiento(depIdR, pruebaR, anioR)
-      xlsx = await exportRendimiento(rend)
-      nombre = `ANALISIS DE RENDIMIENTO - ${rend.nombre} - ${pruebaR} - ${refAnioR === 'TODOS' ? 'TODA LA TRAYECTORIA' : anioR}.xlsx`
+      if (pruebaR === 'TODAS') {
+        // trayectoria completa: todas las pruebas del atleta con filtro de año
+        const tray = await trayectoriaDeportista(depIdR, anioR, '')
+        xlsx = await exportTrayectoria(tray)
+        nombre = `TRAYECTORIA COMPLETA - ${tray.nombre} - ${refAnioR === 'TODOS' ? 'TODA LA TRAYECTORIA' : anioR}.xlsx`
+      } else {
+        const rend = await analisisRendimiento(depIdR, pruebaR, anioR)
+        xlsx = await exportRendimiento(rend)
+        nombre = `ANALISIS DE RENDIMIENTO - ${rend.nombre} - ${pruebaR} - ${refAnioR === 'TODOS' ? 'TODA LA TRAYECTORIA' : anioR}.xlsx`
+      }
     } else if (tipo === 'ficha') {
       const depId = Number(searchParams.get('depId'))
       const dep = await db.deportista.findUnique({ where: { id: depId }, include: { resultados: { orderBy: { fecha: 'desc' } } } })

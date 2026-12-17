@@ -4,7 +4,7 @@ import ExcelJS from 'exceljs'
 import path from 'path'
 import fs from 'fs'
 import sharp from 'sharp'
-import type { AnalisisRend } from './rendimiento'
+import type { AnalisisRend, TrayectoriaDeportiva } from './rendimiento'
 import { infoQuincena, cumpleEnQuincena, MESES_ES, rangoPeriodo, fmtFecha, marcaTexto, nombreCompleto, type TipoPeriodo } from './periodos'
 
 const plantilla = (nombre: string) => path.join(process.cwd(), 'templates', nombre)
@@ -569,7 +569,72 @@ export async function exportRendimiento(r: AnalisisRend): Promise<Buffer> {
   r.historico.forEach((x, i) => {
     filaTabla(r5, 4 + i, [i + 1, x.fecha.slice(0, 4), fmtFecha(x.fecha), x.competencia, x.nivel ?? '—', x.marca, x.puesto ?? '—', x.deltaPb != null ? `${x.deltaPb > 0 ? '+' : ''}${x.deltaPb} %` : 'PB'], i % 2 === 1)
   })
-  anchos(r5, [5, 7, 12, 28, 16, 10, 8, 11]); pagina(r5)
+  return buffer(wb)
+}
+
+// ============================================================
+// TRAYECTORIA COMPLETA DEL DEPORTISTA (todas sus pruebas) — libro multi-hoja
+// ============================================================
+export async function exportTrayectoria(t: TrayectoriaDeportiva): Promise<Buffer> {
+  const wb = new ExcelJS.Workbook()
+  const periodoLbl = t.esTodosAnios ? 'TODA LA TRAYECTORIA' : `AÑO ${t.anio}`
+  const pruebaLbl = t.esTodasPruebas ? 'TODAS LAS PRUEBAS' : t.pruebaFiltro
+
+  // --- HOJA 1: RESUMEN + PBs POR PRUEBA ---
+  const r1 = wb.addWorksheet('RESUMEN')
+  tituloHoja(r1, `TRAYECTORIA COMPLETA — ${t.nombre} — ${pruebaLbl} — ${periodoLbl}`, 8)
+  const kpis: [string, Celda][] = [
+    ['Deportista', t.nombre], ['Categoría', t.categoria], ['Sexo', t.sexo], ['Edad', t.edad ?? '—'],
+    ['Deporte', t.deporte], ['Prueba principal', t.pruebaPrincipal ?? '—'], ['Entrenador', t.entrenador ?? '—'],
+    ['Periodo analizado', periodoLbl], ['Pruebas disputadas en el periodo', t.kpis.pruebasDisputadas],
+    ['Años en actividad (con registros)', t.kpis.aniosActivos],
+    ['Competencias (registros) en el periodo', t.kpis.totalRegistros],
+    ['Competencias únicas', t.kpis.competenciasUnicas],
+    ['Marcas registradas (válidas)', t.kpis.marcasValidas],
+    ['Medallas del periodo', `${t.kpis.medallas.oro} de oro · ${t.kpis.medallas.plata} de plata · ${t.kpis.medallas.bronce} de bronce`],
+    ['Mejor puesto del periodo', t.kpis.mejorPuesto ?? '—'],
+    ['Máximo nivel alcanzado', t.kpis.nivelMaximo ?? '—'],
+    ['Primer registro del periodo', t.kpis.primeraFecha ? fmtFecha(t.kpis.primeraFecha) : '—'],
+    ['Último registro del periodo', t.kpis.ultimaFecha ? fmtFecha(t.kpis.ultimaFecha) : '—'],
+  ]
+  kpis.forEach((k, i) => {
+    r1.getCell(i + 3, 1).value = k[0]; r1.getCell(i + 3, 1).font = { bold: true, size: 10 }
+    r1.getCell(i + 3, 2).value = k[1] as ExcelJS.CellValue; r1.getCell(i + 3, 2).font = { size: 10 }
+  })
+  const filaPbs = 3 + kpis.length + 2
+  r1.getCell(filaPbs, 1).value = 'MARCAS PERSONALES (PB) POR PRUEBA — TODA LA TRAYECTORIA'
+  r1.getCell(filaPbs, 1).font = { bold: true, size: 11, color: { argb: ROJO } }
+  encabezadoTabla(r1, filaPbs + 1, ['PRUEBA', 'UNIDAD', 'PB', 'FECHA PB', 'COMPETENCIA PB', 'SEDE', 'PUESTO', 'REGISTROS DEL PERIODO'])
+  t.pruebas.forEach((p, i) => {
+    filaTabla(r1, filaPbs + 2 + i, [
+      p.prueba, p.unidad === 'seg' ? 'TIEMPO' : 'DISTANCIA', p.pb?.marca ?? '—',
+      p.pb ? fmtFecha(p.pb.fecha) : '—', p.pb?.competencia ?? '—', p.pb?.sede ?? '—', p.pb?.puesto ?? '—', p.n,
+    ], i % 2 === 1)
+  })
+  anchos(r1, [40, 34, 12, 12, 34, 22, 8, 16]); pagina(r1)
+
+  // --- HOJA 2: EVOLUCIÓN POR AÑOS ---
+  const r2 = wb.addWorksheet('EVOLUCIÓN POR AÑOS')
+  tituloHoja(r2, `EVOLUCIÓN POR AÑOS — ${t.nombre} — ${pruebaLbl}`, 8)
+  encabezadoTabla(r2, 3, ['AÑO', 'REGISTROS', 'COMPETENCIAS', 'MEJOR MARCA', 'ORO', 'PLATA', 'BRONCE', 'TOTAL MEDALLAS'])
+  t.porAnio.forEach((a, i) => {
+    filaTabla(r2, 4 + i, [a.anio, a.registros, a.competencias, a.mejorMarca ?? '—', a.oro, a.plata, a.bronce, a.oro + a.plata + a.bronce], i % 2 === 1)
+  })
+  anchos(r2, [8, 11, 14, 14, 8, 8, 8, 15]); pagina(r2, false)
+
+  // --- HOJA 3: REGISTROS DEL PERIODO (todas las pruebas con Δ% vs PB de cada prueba) ---
+  const r3 = wb.addWorksheet('REGISTROS')
+  tituloHoja(r3, `REGISTROS ${periodoLbl} — ${pruebaLbl} — ${t.nombre}`, 10)
+  encabezadoTabla(r3, 3, ['N°', 'FECHA', 'PRUEBA', 'COMPETENCIA', 'SEDE', 'NIVEL', 'MARCA', 'PUESTO', 'Δ% vs PB', 'PB'])
+  t.registros.forEach((x, i) => {
+    filaTabla(r3, 4 + i, [
+      i + 1, fmtFecha(x.fecha), x.prueba, x.competencia, x.sede ?? '—', x.nivel ?? '—',
+      x.marca, x.puesto ?? '—',
+      x.deltaPb == null ? '—' : x.esPb ? 'PB' : `${x.deltaPb > 0 ? '+' : ''}${x.deltaPb} %`,
+      x.esPb ? 'SI' : '',
+    ], i % 2 === 1)
+  })
+  anchos(r3, [5, 12, 18, 30, 22, 16, 10, 8, 11, 5]); pagina(r3)
 
   return buffer(wb)
 }

@@ -9,9 +9,11 @@ import { useEffect, useState } from 'react'
 import { LineChart, Line, XAxis, YAxis, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { Loader2 } from 'lucide-react'
 import { Kpi, TituloSeccion, api, useDeportistas, BotonesExportar } from './ui-at'
-import { TooltipEst, LeyendaLineas, GraficoBarras } from './charts'
-import { MESES_ES } from '@/lib/periodos'
+import { TooltipEst, TooltipMarca, LeyendaLineas, GraficoBarras } from './charts'
+import { MESES_ES, fmtFecha } from '@/lib/periodos'
 import Comparador from './comparador'
+import Trayectoria from './trayectoria'
+import type { TrayectoriaDeportiva } from '@/lib/rendimiento'
 
 type Resumen = { pruebas: string[]; anios: number[] }
 
@@ -22,11 +24,11 @@ type Analisis = {
   mejorAnio: { marca: string; fecha: string; competencia: string; valor: number } | null
   progreso: number | null; pendiente: number | null; tendencia: string; cv: number | null; consistencia: string
   mejorPuestoAnio: number | null
-  meses: { mes: number; mesNombre: string; n: number; mejorValor: number | null; mejorMarca: string | null; promedio: number | null; mejorPuesto: number | null }[]
-  porAnio: { anio: number; valores: (number | null)[]; mejorMarca: string | null; mejorValor: number | null; n: number }[]
+  meses: { mes: number; mesNombre: string; n: number; mejorValor: number | null; mejorMarca: string | null; promedio: number | null; mejorPuesto: number | null; mejorCompetencia: string | null; mejorSede: string | null; mejorFecha: string | null }[]
+  porAnio: { anio: number; valores: (number | null)[]; mejorMarca: string | null; mejorValor: number | null; n: number; detalle: ({ competencia: string; sede: string | null; marca: string; puesto: number | null } | null)[] }[]
   registros: { id: number; fecha: string; competencia: string; sede: string | null; nivel: string | null; marca: string; puesto: number | null; deltaPb: number | null }[]
   historico?: { id: number; fecha: string; competencia: string; sede: string | null; nivel: string | null; marca: string; puesto: number | null; deltaPb: number | null }[]
-  serieHistorica?: { fecha: string; valor: number; marca: string; competencia: string }[]
+  serieHistorica?: { fecha: string; valor: number; marca: string; competencia: string; sede: string | null; puesto: number | null }[]
   analisis: string
 }
 
@@ -73,25 +75,31 @@ export default function Rendimiento() {
   const [variable, setVariable] = useState<VariableKey>('mejorValor')
   const [resumen, setResumen] = useState<Resumen | null>(null)
   const [analisis, setAnalisis] = useState<Analisis | null>(null)
+  const [trayectoria, setTrayectoria] = useState<TrayectoriaDeportiva | null>(null)
   const [cargando, setCargando] = useState(false)
   const [errorCarga, setErrorCarga] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!depId) { setResumen(null); setPrueba(''); setAnalisis(null); return }
+    if (!depId) { setResumen(null); setPrueba(''); setAnalisis(null); setTrayectoria(null); return }
     api<Resumen>(`/api/rendimiento?depId=${depId}`).then((r) => {
       setResumen(r)
-      setPrueba((p) => (r.pruebas.includes(p) ? p : (r.pruebas[0] ?? '')))
+      // por defecto se abre la vista integral: TODAS LAS PRUEBAS de la trayectoria del atleta
+      setPrueba((p) => (r.pruebas.includes(p) && p !== '' ? p : 'TODAS'))
     }).catch(() => setResumen(null))
   }, [depId])
 
   useEffect(() => {
-    if (!depId || !prueba) { setAnalisis(null); setErrorCarga(null); return }
+    if (!depId || !prueba) { setAnalisis(null); setTrayectoria(null); setErrorCarga(null); return }
     let vive = true
     setCargando(true)
     setErrorCarga(null)
-    api<Analisis>(`/api/rendimiento?depId=${depId}&prueba=${encodeURIComponent(prueba)}&anio=${anio}`)
-      .then((a) => { if (vive) setAnalisis(a) })
-      .catch((e) => { if (vive) { setAnalisis(null); setErrorCarga(e instanceof Error ? e.message : 'Error de conexión con el servidor') } })
+    api<Analisis | TrayectoriaDeportiva>(`/api/rendimiento?depId=${depId}&prueba=${encodeURIComponent(prueba)}&anio=${anio}`)
+      .then((a) => {
+        if (!vive) return
+        if (prueba === 'TODAS') { setTrayectoria(a as TrayectoriaDeportiva); setAnalisis(null) }
+        else { setAnalisis(a as Analisis); setTrayectoria(null) }
+      })
+      .catch((e) => { if (vive) { setAnalisis(null); setTrayectoria(null); setErrorCarga(e instanceof Error ? e.message : 'Error de conexión con el servidor') } })
       .finally(() => { if (vive) setCargando(false) })
     return () => { vive = false }
   }, [depId, prueba, anio])
@@ -99,16 +107,26 @@ export default function Rendimiento() {
   const esTodos = anio === 'TODOS'
 
   // serie mensual del año para la variable elegida + línea de tendencia
-  const serieMes = (analisis?.meses ?? []).filter((m) => m.n > 0).map((m, idx) => ({
+  // (cada punto lleva la marca, puesto, competencia y lugar de la mejor marca del mes para el tooltip)
+  const serieMes = (analisis?.meses ?? []).filter((m) => m.n > 0).map((m) => ({
     mes: m.mesNombre.slice(0, 3),
     valor: m[variable] as number | null,
     promedio: m.promedio,
+    marca: m.mejorMarca,
+    puesto: m.mejorPuesto,
+    competencia: m.mejorCompetencia,
+    sede: m.mejorSede,
+    fecha: m.mejorFecha,
   }))
   const regresionSerie = regresion(serieMes.map((m, i) => ({ x: i, y: m.valor ?? 0 })).filter((p) => !isNaN(p.y)))
   const serieConTend = serieMes.map((m, i) => ({ ...m, tendencia: regresionSerie(i) }))
 
   // evolución histórica (modo integral): todas las marcas en orden cronológico + tendencia
-  const serieHist = (analisis?.serieHistorica ?? []).map((p) => ({ f: etiquetaFecha(p.fecha), valor: p.valor, marca: p.marca }))
+  // (cada punto lleva puesto, competencia y sede para el tooltip rico)
+  const serieHist = (analisis?.serieHistorica ?? []).map((p) => ({
+    f: etiquetaFecha(p.fecha), fecha: p.fecha, valor: p.valor, marca: p.marca,
+    competencia: p.competencia, sede: p.sede, puesto: p.puesto,
+  }))
   const regresionHist = regresion(serieHist.map((_, i) => ({ x: i, y: serieHist[i].valor })))
   const histConTend = serieHist.map((p, i) => ({ ...p, tendencia: regresionHist(i) }))
 
@@ -121,6 +139,39 @@ export default function Rendimiento() {
   const aniosOrden = (analisis?.porAnio ?? []).map((a) => String(a.anio))
 
   const invertirEje = variable === 'mejorPuesto' // puesto 1 es mejor
+
+  // tooltip de la comparación interanual: para cada año activo en el mes, la competencia,
+  // sede, marca y puesto de su mejor marca de ese mes
+  const TooltipInteranual = (props: { active?: boolean; payload?: { dataKey?: string | number; value?: number | string }[]; label?: string | number }) => {
+    const { active, payload, label } = props
+    if (!active || !payload?.length) return null
+    const mesIdx = MESES_ES.findIndex((m) => m.slice(0, 3) === String(label))
+    const items = payload.filter((it) => it.value != null)
+    if (mesIdx < 0 || !items.length) return <TooltipEst />
+    return (
+      <div className="min-w-48 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg">
+        <p className="mb-1 font-bold uppercase tracking-wide text-red-900">{MESES_ES[mesIdx]}</p>
+        <div className="space-y-1.5">
+          {items.map((it) => {
+            const serieAnio = analisis?.porAnio.find((a) => String(a.anio) === String(it.dataKey))
+            const d = serieAnio?.detalle?.[mesIdx]
+            if (!d) return null
+            return (
+              <div key={String(it.dataKey)} className="border-t border-slate-100 pt-1 first:border-none first:pt-0">
+                <p className="font-bold text-red-900">AÑO {String(it.dataKey)}</p>
+                <p className="text-base font-black leading-tight text-slate-900">{d.marca}</p>
+                <div className="text-slate-600">
+                  {d.puesto != null && <p><span className="font-semibold text-slate-400">Puesto: </span><b className="text-slate-800">{d.puesto}°</b></p>}
+                  <p><span className="font-semibold text-slate-400">Competencia: </span><span className="font-medium text-slate-800">{d.competencia}</span></p>
+                  {d.sede && <p><span className="font-semibold text-slate-400">Lugar: </span><span className="font-medium text-slate-800">{d.sede}</span></p>}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    )
+  }
 
   // estilo compartido de ejes para los gráficos de líneas (limpio y legible en PC y celular)
   const ejeX = <XAxis dataKey="mes" axisLine={{ stroke: '#e2e8f0' }} tickLine={false} interval="preserveStartEnd" tick={{ fontSize: 11, fill: '#64748b' }} />
@@ -143,20 +194,26 @@ export default function Rendimiento() {
               <option value="">— Deportista —</option>
               {lista.map((d) => <option key={d.id} value={d.id}>{d.apellidoPaterno} {d.apellidoMaterno} {d.nombres}</option>)}
             </select>
-            <select className="h-9 min-w-36 rounded-md border border-slate-300 bg-white px-3 text-sm" value={prueba} onChange={(e) => setPrueba(e.target.value)} disabled={!resumen?.pruebas.length}>
-              <option value="">— Prueba —</option>
+            <select className="h-9 min-w-36 rounded-md border border-slate-300 bg-white px-3 text-sm" value={prueba} onChange={(e) => setPrueba(e.target.value)} disabled={!resumen}>
+              <option value="TODAS">TODAS LAS PRUEBAS (trayectoria)</option>
               {(resumen?.pruebas ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
             <select className="h-9 w-44 rounded-md border border-slate-300 bg-white px-3 text-sm" value={anio} onChange={(e) => setAnio(e.target.value)} disabled={!resumen}>
               <option value="TODOS">TODA LA TRAYECTORIA</option>
               {(resumen?.anios.length ? resumen.anios : [new Date().getUTCFullYear()]).map((a) => <option key={a} value={a}>AÑO {a}</option>)}
             </select>
-            {analisis && <span className="text-sm font-medium text-slate-600">{analisis.nombre} · {analisis.categoria} · {analisis.prueba}</span>}
+            {(analisis || trayectoria) && (
+              <span className="text-sm font-medium text-slate-600">
+                {trayectoria ? `${trayectoria.nombre} · ${trayectoria.categoria} · ${trayectoria.esTodasPruebas ? 'TODAS LAS PRUEBAS' : trayectoria.pruebaFiltro}` : `${analisis?.nombre} · ${analisis?.categoria} · ${analisis?.prueba}`}
+              </span>
+            )}
             <div className="ml-auto">
-              {analisis && (
+              {(analisis || trayectoria) && (
                 <BotonesExportar
                   params={{ tipo: 'rendimiento', depId: String(depId), prueba, anio }}
-                  nombreBase={`ANALISIS DE RENDIMIENTO - ${analisis.nombre} - ${prueba} - ${esTodos ? 'TODA LA TRAYECTORIA' : anio}`}
+                  nombreBase={prueba === 'TODAS'
+                    ? `TRAYECTORIA COMPLETA - ${trayectoria?.nombre ?? ''} - ${esTodos ? 'TODA LA TRAYECTORIA' : anio}`
+                    : `ANALISIS DE RENDIMIENTO - ${analisis?.nombre ?? ''} - ${prueba} - ${esTodos ? 'TODA LA TRAYECTORIA' : anio}`}
                 />
               )}
             </div>
@@ -167,14 +224,17 @@ export default function Rendimiento() {
       {/* ================= MODO INDIVIDUAL ================= */}
       {modo === 'individual' && (
         <>
-          {!depId && <p className="rounded-xl border bg-white p-8 text-center text-sm text-slate-500 shadow-sm">Selecciona un deportista para analizar su rendimiento por prueba, mes y año, o activa «TODA LA TRAYECTORIA» para ver su análisis integral.</p>}
+          {!depId && <p className="rounded-xl border bg-white p-8 text-center text-sm text-slate-500 shadow-sm">Selecciona un deportista para ver su análisis individual: por defecto se abre la TRAYECTORIA COMPLETA (todas sus pruebas y toda su trayectoria deportiva, con filtros por año y por prueba); también puedes estudiar una prueba concreta por mes y año.</p>}
 
           {depId && cargando && <div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-red-800" /></div>}
 
-          {depId && !cargando && errorCarga && !analisis && <p className="rounded-xl border border-red-200 bg-red-50 p-8 text-center text-sm text-red-900 shadow-sm">{errorCarga}</p>}
-          {depId && !cargando && !analisis && !errorCarga && <p className="rounded-xl border bg-white p-8 text-center text-sm text-slate-500 shadow-sm">El deportista no tiene registros suficientes para este análisis.</p>}
+          {depId && !cargando && errorCarga && !analisis && !trayectoria && <p className="rounded-xl border border-red-200 bg-red-50 p-8 text-center text-sm text-red-900 shadow-sm">{errorCarga}</p>}
+          {depId && !cargando && !analisis && !trayectoria && !errorCarga && <p className="rounded-xl border bg-white p-8 text-center text-sm text-slate-500 shadow-sm">El deportista no tiene registros suficientes para este análisis.</p>}
 
-          {analisis && !cargando && (
+          {/* ===== VISTA INTEGRAL: TRAYECTORIA COMPLETA (todas las pruebas, filtros por año y prueba) ===== */}
+          {trayectoria && !cargando && <Trayectoria datos={trayectoria} />}
+
+          {analisis && !cargando && prueba !== 'TODAS' && (
             <>
               {/* ===== KPIs técnicos ===== */}
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
@@ -216,7 +276,7 @@ export default function Rendimiento() {
                         {grid}
                         {ejeX}
                         {ejeY(invertirEje)}
-                        <TooltipEst />
+                        <TooltipMarca />
                         <Line type="monotone" dataKey="valor" name={VARIABLES.find((v) => v.key === variable)?.etiqueta} stroke="#b91c1c" strokeWidth={3} dot={{ r: 4, strokeWidth: 0, fill: '#b91c1c' }} connectNulls activeDot={{ r: 5 }} />
                         {variable === 'mejorValor' && <Line type="monotone" dataKey="promedio" name="Promedio del mes" stroke="#7c2d12" strokeWidth={2} strokeDasharray="6 3" dot={false} connectNulls />}
                         <Line type="monotone" dataKey="tendencia" name="Tendencia (regresión)" stroke="#0284c7" strokeWidth={2} dot={false} connectNulls strokeDasharray="2 4" />
@@ -227,6 +287,7 @@ export default function Rendimiento() {
                       ...(variable === 'mejorValor' ? [{ clave: 'Promedio del mes', color: '#7c2d12' }] : []),
                       { clave: 'Tendencia (regresión)', color: '#0284c7' },
                     ]} />
+                    <p className="pt-1 text-[11px] text-slate-400">Pasa el cursor por cada mes para ver la mejor marca lograda, el puesto, la competencia y su lugar (sede).</p>
                   </div>
                 </div>
               )}
@@ -241,14 +302,14 @@ export default function Rendimiento() {
                         {grid}
                         <XAxis dataKey="f" axisLine={{ stroke: '#e2e8f0' }} tickLine={false} interval="preserveStartEnd" tick={{ fontSize: 11, fill: '#64748b' }} />
                         <YAxis axisLine={false} tickLine={false} width={40} domain={['auto', 'auto']} tick={{ fontSize: 11, fill: '#64748b' }} />
-                        <TooltipEst />
+                        <TooltipMarca />
                         <Line type="monotone" dataKey="valor" name="Marca" stroke="#b91c1c" strokeWidth={2.5} dot={{ r: 4, strokeWidth: 0, fill: '#b91c1c' }} connectNulls activeDot={{ r: 5 }} />
                         <Line type="monotone" dataKey="tendencia" name="Tendencia (regresión)" stroke="#0284c7" strokeWidth={2} dot={false} connectNulls strokeDasharray="2 4" />
                       </LineChart>
                     </ResponsiveContainer>
                     <LeyendaLineas items={[{ clave: 'Marca', color: '#b91c1c' }, { clave: 'Tendencia (regresión)', color: '#0284c7' }]} />
                   </div>
-                  <p className="pt-1 text-[11px] text-slate-400">Cada punto es una marca registrada; pasa el cursor para ver la marca exacta y la competencia. Analiza la trayectoria completa sin importar el año.</p>
+                  <p className="pt-1 text-[11px] text-slate-400">Cada punto es una marca registrada; pasa el cursor para ver la marca exacta, el puesto, la competencia y su lugar. Analiza la trayectoria completa sin importar el año.</p>
                 </div>
               )}
 
@@ -261,13 +322,14 @@ export default function Rendimiento() {
                       {grid}
                       {ejeX}
                       {ejeY(false)}
-                      <TooltipEst />
+                      <TooltipInteranual />
                       {aniosOrden.map((a, i) => (
                         <Line key={a} type="monotone" dataKey={a} name={`AÑO ${a}`} stroke={['#b91c1c', '#ea580c', '#ca8a04', '#166534', '#57534e', '#0284c7'][i % 6]} strokeWidth={2.5} connectNulls dot={{ r: 3 }} activeDot={{ r: 5 }} />
                       ))}
                     </LineChart>
                   </ResponsiveContainer>
                   <LeyendaLineas items={aniosOrden.map((a, i) => ({ clave: `AÑO ${a}`, color: ['#b91c1c', '#ea580c', '#ca8a04', '#166534', '#57534e', '#0284c7'][i % 6] }))} />
+                  <p className="pt-1 text-[11px] text-slate-400">Pasa el cursor por cada mes para ver, por año, la mejor marca lograda con su competencia, lugar y puesto.</p>
                 </div>
               </div>
 

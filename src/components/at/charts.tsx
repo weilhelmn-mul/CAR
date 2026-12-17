@@ -13,6 +13,7 @@ import {
   CartesianGrid, LabelList, type TooltipProps,
 } from 'recharts'
 import { Chips } from './ui-at'
+import { fmtFecha } from '@/lib/periodos'
 
 const GRIS_TEXTO = '#64748b'   // slate-500
 const GRIS_GRID = '#eef2f7'    // casi slate-100
@@ -85,6 +86,43 @@ export const LeyendaLineas = ({ items }: { items: { clave: string; color: string
     ))}
   </div>
 )
+
+// ===== Tooltip rico para marcas: marca grande + puesto, competencia, lugar y fecha =====
+// Se usa como content de <Tooltip content={<TooltipMarca />}>; lee el objeto del punto activo.
+export type PuntoMarca = {
+  marca?: string | null
+  puesto?: number | null
+  competencia?: string | null
+  sede?: string | null
+  fecha?: string | null
+  prueba?: string | null
+}
+
+const TEXTO_MEDALLA: Record<number, string> = { 1: 'ORO', 2: 'PLATA', 3: 'BRONCE' }
+
+export function TooltipMarca(props: { active?: boolean; payload?: { payload?: PuntoMarca }[]; titulo?: string; mostrarPrueba?: boolean }) {
+  const { active, payload, titulo, mostrarPrueba } = props
+  const d = active ? payload?.[0]?.payload : null
+  if (!d) return null
+  const encabezado = titulo ?? (mostrarPrueba ? d.prueba : null)
+  return (
+    <div className="min-w-44 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg">
+      {encabezado && <p className="mb-0.5 font-bold uppercase tracking-wide text-red-900">{encabezado}</p>}
+      <p className="text-lg font-black leading-tight text-slate-900">{d.marca ?? '—'}</p>
+      <div className="mt-1 space-y-0.5 text-slate-600">
+        {d.puesto != null && (
+          <p>
+            <span className="font-semibold text-slate-400">Puesto: </span>
+            <b className="text-slate-800">{d.puesto}°{TEXTO_MEDALLA[d.puesto] ? ` — ${TEXTO_MEDALLA[d.puesto]}` : ''}</b>
+          </p>
+        )}
+        {d.competencia && <p><span className="font-semibold text-slate-400">Competencia: </span><span className="font-medium text-slate-800">{d.competencia}</span></p>}
+        {d.sede && <p><span className="font-semibold text-slate-400">Lugar: </span><span className="font-medium text-slate-800">{d.sede}</span></p>}
+        {d.fecha && <p><span className="font-semibold text-slate-400">Fecha: </span>{fmtFecha(d.fecha)}</p>}
+      </div>
+    </div>
+  )
+}
 
 // ===== Gráfico de dona (1 dimensión) con total al centro y chips de leyenda =====
 export function GraficoDonut({
