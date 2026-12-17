@@ -40,7 +40,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, latenciaMs: Date.now() - t0, modelo: p.modelo, fragmento: texto.slice(0, 120) })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
-    const nombre = String((b as Record<string, unknown> | null)?.nombre ?? 'proveedor')
+    const cfg = await leerConfigApp().catch(() => null)
+    const g = cfg?.iaProveedores.find((x) => x.id === String((b as Record<string, unknown> | null)?.id ?? ''))
+    const nombre = String((b as Record<string, unknown> | null)?.nombre ?? g?.nombre ?? 'proveedor')
     return NextResponse.json({ ok: false, error: mensajeAmigableIA(msg, nombre) })
   }
 }
