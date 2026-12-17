@@ -34,6 +34,7 @@ const PRESETS: { nombre: string; baseUrl: string; modelo: string; clave: string;
   { nombre: 'Mistral', baseUrl: 'https://api.mistral.ai/v1', modelo: 'mistral-small-latest', clave: 'https://console.mistral.ai/api-keys', nota: 'Plan gratuito experimental de La Plateforme.', gratis: true },
   { nombre: 'Cerebras', baseUrl: 'https://api.cerebras.ai/v1', modelo: 'llama-3.3-70b', clave: 'https://cloud.cerebras.ai', nota: 'Plan gratuito con inferencia a alta velocidad.', gratis: true },
   { nombre: 'GitHub Models', baseUrl: 'https://models.github.ai/inference', modelo: 'openai/gpt-4o-mini', clave: 'https://github.com/settings/tokens', nota: 'Gratis con un token personal de GitHub (PAT).', gratis: true },
+  { nombre: 'DeepSeek (API oficial, de pago)', baseUrl: 'https://api.deepseek.com/v1', modelo: 'deepseek-chat', clave: 'https://platform.deepseek.com/api_keys', nota: 'API oficial de DeepSeek: sin plan gratuito pero muy económica (un pequeño saldo rinde meses en esta app); requiere saldo previo.' },
   { nombre: 'abliteration.ai (proveedor actual)', baseUrl: 'https://api.abliteration.ai/v1', modelo: 'abliterated-model-large-flash', clave: '', nota: 'El proveedor configurado por variables de entorno (créditos agotados).' },
   { nombre: 'Personalizado…', baseUrl: '', modelo: '', clave: '', nota: 'Cualquier API compatible con OpenAI (chat/completions).' },
 ]
