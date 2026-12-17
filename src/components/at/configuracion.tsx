@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { toast } from '@/hooks/use-toast'
+import { pistaClaveInvalida } from '@/lib/proveedores-ia'
 import { api } from './ui-at'
 
 type ProveedorVista = {
@@ -44,7 +45,7 @@ export default function Configuracion() {
   const [cargando, setCargando] = useState(true)
   const [form, setForm] = useState<typeof VACIO & { id?: string; preset: number } | null>(null)
   const [guardando, setGuardando] = useState(false)
-  const [prueba, setPrueba] = useState<{ id: string; ok: boolean; texto: string } | null>(null)
+  const [prueba, setPrueba] = useState<{ id: string; ok: boolean; texto: string; detalle?: string } | null>(null)
   const [cred, setCred] = useState({ usuario: '', contrasena: '', repetir: '' })
 
   const cargar = useCallback(async () => {
@@ -99,13 +100,13 @@ export default function Configuracion() {
   const probar = async (p: ProveedorVista, apiKeyFormulario?: string) => {
     setPrueba({ id: p.id, ok: true, texto: 'Probando…' })
     try {
-      const d = await api<{ ok: boolean; latenciaMs?: number; modelo?: string; fragmento?: string; error?: string }>('/api/config/probar-ia', {
+      const d = await api<{ ok: boolean; latenciaMs?: number; modelo?: string; fragmento?: string; error?: string; detalle?: string }>('/api/config/probar-ia', {
         method: 'POST',
         body: JSON.stringify({ id: p.id, nombre: p.nombre, baseUrl: p.baseUrl, modelo: p.modelo, apiKey: apiKeyFormulario ?? '' }),
       })
       setPrueba(d.ok
         ? { id: p.id, ok: true, texto: `Responde en ${d.latenciaMs} ms · modelo ${d.modelo} · «${d.fragmento}»` }
-        : { id: p.id, ok: false, texto: d.error ?? 'Sin respuesta' })
+        : { id: p.id, ok: false, texto: d.error ?? 'Sin respuesta', detalle: d.detalle })
     } catch (e) {
       setPrueba({ id: p.id, ok: false, texto: e instanceof Error ? e.message : 'Fallo de conexión' })
     }
@@ -179,7 +180,10 @@ export default function Configuracion() {
               </div>
               <p className="mt-1 truncate font-mono text-[11px] text-slate-500">{p.baseUrl}</p>
               {prueba && prueba.id === p.id && (
-                <p className={`mt-2 rounded px-2 py-1 text-xs font-medium ${prueba.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'}`}>{prueba.ok ? 'Conexión OK — ' : 'Fallo — '}{prueba.texto}</p>
+                <>
+                  <p className={`mt-2 rounded px-2 py-1 text-xs font-medium ${prueba.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'}`}>{prueba.ok ? 'Conexión OK — ' : 'Fallo — '}{prueba.texto}</p>
+                  {prueba.detalle && <p className="mt-1 rounded bg-slate-100 px-2 py-1 font-mono text-[10px] leading-snug text-slate-600">Detalle técnico: {prueba.detalle}</p>}
+                </>
               )}
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <div className="flex items-center gap-1.5">
@@ -230,6 +234,10 @@ export default function Configuracion() {
               <div className="space-y-1 sm:col-span-2">
                 <Label className="text-xs text-slate-600">API key {form.id && <span className="font-normal text-slate-400">(dejar vacía para conservar la guardada)</span>}</Label>
                 <Input type="password" value={form.apiKey} onChange={(e) => setForm((f) => f ? { ...f, apiKey: e.target.value } : f)} placeholder="••••••••••••••••" autoComplete="off" />
+                {(() => {
+                  const pista = form.apiKey.trim() ? pistaClaveInvalida(form.nombre, form.baseUrl, form.apiKey) : ''
+                  return pista ? <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-[11px] leading-snug text-amber-800">Aviso: {pista}</p> : null
+                })()}
               </div>
             </div>
             <div className="flex gap-2">
@@ -240,7 +248,10 @@ export default function Configuracion() {
               )}
             </div>
             {prueba && prueba.id === '' && (
-              <p className={`rounded px-2 py-1 text-xs font-medium ${prueba.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'}`}>{prueba.ok ? 'Conexión OK — ' : 'Fallo — '}{prueba.texto}</p>
+              <>
+                <p className={`rounded px-2 py-1 text-xs font-medium ${prueba.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'}`}>{prueba.ok ? 'Conexión OK — ' : 'Fallo — '}{prueba.texto}</p>
+                {prueba.detalle && <p className="rounded bg-slate-100 px-2 py-1 font-mono text-[10px] leading-snug text-slate-600">Detalle técnico: {prueba.detalle}</p>}
+              </>
             )}
           </div>
         )}
