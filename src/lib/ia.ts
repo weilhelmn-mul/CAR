@@ -72,7 +72,7 @@ export function mensajeAmigableIA(msg: string, proveedor: string): string {
   if (/402|insufficient.?credit|billing|credit.?balance|crédito/i.test(msg)) {
     return `El proveedor de IA «${proveedor}» no tiene créditos disponibles (facturación pendiente). Recargue los créditos del proveedor o cambie a un proveedor gratuito en Configuración.`
   }
-  if (/401|403|invalid.*(api)?key|unauthorized|authentication|no auth/i.test(msg)) {
+  if (/401|403|invalid.*(api)?key|unauthorized|authentication|no auth|api.?key not valid|API_KEY_INVALID/i.test(msg)) {
     return `La API key fue rechazada por «${proveedor}». Verifíquela (o renuévela) en Configuración → Proveedores de IA.`
   }
   if (/429|rate.?limit|too many request|quota/i.test(msg)) {
