@@ -83,3 +83,6 @@ infra/.vercel-token
 # claves locales (no rastreadas)
 scripts/.neon-api-key
 scripts/*.cjs
+
+# lockfile de bun (el proyecto usa npm con package-lock.json)
+bun.lock
