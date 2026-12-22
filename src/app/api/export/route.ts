@@ -133,8 +133,14 @@ export async function GET(req: NextRequest) {
       const dep = await db.deportista.findUnique({ where: { id: depId }, include: { resultados: { orderBy: { fecha: 'desc' } } } })
       if (!dep) return Response.json({ error: 'Deportista no encontrado' }, { status: 404 })
       const hoy = new Date()
-      let edadN = hoy.getUTCFullYear() - dep.fechaNacimiento.getUTCFullYear()
-      if (hoy.getUTCMonth() < dep.fechaNacimiento.getUTCMonth() || (hoy.getUTCMonth() === dep.fechaNacimiento.getUTCMonth() && hoy.getUTCDate() < dep.fechaNacimiento.getUTCDate())) edadN--
+      // fechaNacimiento puede ser null (NO CONSTA en fichas sin padrón): sin edad calculable
+      const fnac = dep.fechaNacimiento ? new Date(dep.fechaNacimiento) : null
+      const edadN: number | null = (() => {
+        if (!fnac) return null
+        let e = hoy.getUTCFullYear() - fnac.getUTCFullYear()
+        if (hoy.getUTCMonth() < fnac.getUTCMonth() || (hoy.getUTCMonth() === fnac.getUTCMonth() && hoy.getUTCDate() < fnac.getUTCDate())) e--
+        return e
+      })()
       const mejores: { etiqueta: string; marca: string; fecha: string; competencia: string }[] = []
       const [yy, mm] = refMes.split('-').map(Number)
       for (const [tp, rf, et] of [

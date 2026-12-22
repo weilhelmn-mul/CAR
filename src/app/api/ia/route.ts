@@ -13,7 +13,8 @@ function limpiarMarkdown(t: string): string {
   return t.replace(/\*\*/g, '').replace(/^#+ /gm, '')
 }
 
-function edad(fechaNac: Date): number {
+function edad(fechaNac: Date | null): number | null {
+  if (!fechaNac) return null // fecha de nacimiento NO CONSTA: sin edad calculable
   const h = new Date()
   let e = h.getUTCFullYear() - fechaNac.getUTCFullYear()
   if (h.getUTCMonth() < fechaNac.getUTCMonth() || (h.getUTCMonth() === fechaNac.getUTCMonth() && h.getUTCDate() < fechaNac.getUTCDate())) e--

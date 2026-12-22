@@ -19,7 +19,7 @@ model Deportista {
   sexo            String // MASCULINO | FEMENINO
   fechaIngreso    DateTime?
   deporte         String // ATLETISMO | PARA ATLETISMO
-  fechaNacimiento DateTime
+  fechaNacimiento DateTime? // null cuando la ficha oficial no la registra (NO CONSTA); la UI muestra sin edad
   nivelTecnico    String // DC | DECAN | DP
   modalidad       String // INTERNO | EXTERNO
   telefono        String?

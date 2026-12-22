@@ -124,7 +124,7 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
   }
 
   const edad = (() => {
-    if (!dep) return 0
+    if (!dep || !dep.fechaNacimiento) return null // fecha NO CONSTA: sin edad calculable
     const h = new Date(), n = new Date(dep.fechaNacimiento)
     let e = h.getUTCFullYear() - n.getUTCFullYear()
     if (h.getUTCMonth() < n.getUTCMonth() || (h.getUTCMonth() === n.getUTCMonth() && h.getUTCDate() < n.getUTCDate())) e--
@@ -132,7 +132,7 @@ export default function Ficha360({ depId, onClose }: { depId: number | null; onC
   })()
 
   const datos: [string, string][] = dep ? [
-    ['DNI', dep.dni], ['Sexo', dep.sexo], ['Fecha de nacimiento', `${fmtFecha(dep.fechaNacimiento)} (${edad} años)`],
+    ['DNI', dep.dni], ['Sexo', dep.sexo], ['Fecha de nacimiento', edad !== null ? `${fmtFecha(dep.fechaNacimiento)} (${edad} años)` : '—'],
     ['Categoría', dep.categoria], ['Deporte', dep.deporte], ['Prueba', dep.prueba ?? '—'],
     ['Nivel técnico', dep.nivelTecnico], ['Modalidad', dep.modalidad], ['Entrenador', dep.entrenador ?? '—'],
     ['Ingreso al CAR', fmtFecha(dep.fechaIngreso)],

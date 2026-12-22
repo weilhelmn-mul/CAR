@@ -74,8 +74,10 @@ function prepararImpresion(ws: ExcelJS.Worksheet, horizontal = false) {
   }
 }
 
-/** Escribe filas de datos desde primeraFila; borra valores de filas plantilla sobrantes. Omite celdas esclavas de merges. */
-function escribirFilas(ws: ExcelJS.Worksheet, primeraFila: number, ultimaFila: number, colIni: number, colFin: number, filas: Celda[][]) {
+/** Escribe filas de datos desde primeraFila; borra valores de filas plantilla sobrantes. Omite celdas esclavas de merges.
+ *  extender=true: si hay más filas de datos que filas de plantilla, aplica el estilo de la última fila
+ *  de plantilla a las filas extra (solo para la lista SEGURO, que crece con el padrón). */
+function escribirFilas(ws: ExcelJS.Worksheet, primeraFila: number, ultimaFila: number, colIni: number, colFin: number, filas: Celda[][], extender = false) {
   const total = ultimaFila - primeraFila + 1
   const escl = esclavasDe(ws)
   for (let i = 0; i < Math.max(total, filas.length); i++) {
@@ -85,6 +87,16 @@ function escribirFilas(ws: ExcelJS.Worksheet, primeraFila: number, ultimaFila: n
       if (escl.has(dirDe(ws, primeraFila + i, c))) continue
       const cell = r.getCell(c)
       cell.value = (datos[c - colIni] ?? null) as ExcelJS.CellValue
+    }
+    if (extender && i >= total) {
+      // filas más allá de la plantilla: copiar el estilo de la última fila formateada
+      const modelo = ws.getRow(primeraFila + total - 1)
+      for (let c = colIni; c <= colFin; c++) {
+        if (escl.has(dirDe(ws, primeraFila + i, c))) continue
+        const src = modelo.getCell(c)
+        if (src.style && Object.keys(src.style).length) r.getCell(c).style = { ...src.style }
+      }
+      if (modelo.height) r.height = modelo.height
     }
   }
 }
@@ -107,11 +119,11 @@ export async function exportSeguro(deps: { [k: string]: unknown }[], refMes: str
       i + 1, String(d.apellidoPaterno), String(d.apellidoMaterno), String(d.nombres),
       /^\d+$/.test(String(d.dni)) ? Number(d.dni) : String(d.dni),
       String(d.sexo), d.fechaIngreso ? new Date(String(d.fechaIngreso)) : null, String(d.deporte),
-      new Date(String(d.fechaNacimiento)), String(d.nivelTecnico), String(d.modalidad), telV,
+      d.fechaNacimiento ? new Date(String(d.fechaNacimiento)) : null, String(d.nivelTecnico), String(d.modalidad), telV,
       String(d.procedencia), String(d.categoria), pad,
     ]
   })
-  escribirFilas(ws, 3, 20, 1, 15, filas)
+  escribirFilas(ws, 3, 20, 1, 15, filas, true) // la SEGURO crece con el padrón: extiende el estilo de fila
   return buffer(wb)
 }
 
@@ -134,8 +146,8 @@ export async function exportAlimentacion(
   // tal cual (vacía); los cumpleaños de la quincena se indican en OBSERVACIONES.
   const filas: Celda[][] = deps.map((d, i): Celda[] => {
     const reg = registros.get(Number(d.id))
-    const nac = new Date(String(d.fechaNacimiento))
-    const cumple = cumpleEnQuincena(nac, q) ? `CUMPLEAÑOS ${fmtFecha(nac)}` : null
+    const nac = d.fechaNacimiento ? new Date(String(d.fechaNacimiento)) : null
+    const cumple = nac && cumpleEnQuincena(nac, q) ? `CUMPLEAÑOS ${fmtFecha(nac)}` : null
     return [
       i + 1, 'CUSCO', String(d.apellidoPaterno), String(d.apellidoMaterno), String(d.nombres),
       null, reg && !reg.incluido ? 'No' : 'Sí', cumple ?? reg?.observaciones ?? null,
@@ -459,7 +471,7 @@ export type FichaData = {
   dep: { [k: string]: unknown }
   resultados: { fecha: string; competencia: string; prueba: string; marca: string; puesto: number | null; sede: string | null; nivel: string | null }[]
   mejores: { etiqueta: string; marca: string; fecha: string; competencia: string }[]
-  edad: number
+  edad: number | null
 }
 
 export async function exportFicha(f: FichaData): Promise<Buffer> {
@@ -469,7 +481,7 @@ export async function exportFicha(f: FichaData): Promise<Buffer> {
   tituloHoja(ws, 'FICHA INTEGRAL DEL DEPORTISTA — CAR CUSCO (IPD · DINADAF)', 3)
   const campos: [string, Celda][] = [
     ['Apellidos y nombres', nombreCompleto(d as never)], ['DNI', String(d.dni)], ['Sexo', String(d.sexo)],
-    ['Fecha de nacimiento', fmtFecha(String(d.fechaNacimiento))], ['Edad', f.edad], ['Categoría', String(d.categoria)],
+    ['Fecha de nacimiento', d.fechaNacimiento ? fmtFecha(String(d.fechaNacimiento)) : '—'], ['Edad', f.edad ?? '—'], ['Categoría', String(d.categoria)],
     ['Deporte', String(d.deporte)], ['Prueba', String(d.prueba ?? '')], ['Nivel técnico', String(d.nivelTecnico)],
     ['Modalidad', String(d.modalidad)], ['Entrenador', String(d.entrenador ?? '')],
     ['Fecha de ingreso al CAR', fmtFecha(d.fechaIngreso ? String(d.fechaIngreso) : null)],

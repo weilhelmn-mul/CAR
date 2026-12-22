@@ -230,7 +230,7 @@ export async function pedirJSON<T>(sistemaExtra: string, usuario: string, modelo
 
 export type ContextoAtleta = {
   nombre: string; sexo: string; categoria: string; deporte: string; prueba: string
-  nivelTecnico: string; modalidad: string; entrenador: string; edad: number
+  nivelTecnico: string; modalidad: string; entrenador: string; edad: number | null
   asistencia?: number | null; cumplimiento?: number | null
   resultados: { fecha: string; competencia: string; prueba: string; marca: string }[]
   mejoresAnteriores?: string[]
