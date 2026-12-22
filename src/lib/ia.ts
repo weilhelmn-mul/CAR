@@ -81,6 +81,9 @@ export function mensajeAmigableIA(msg: string, proveedor: string): string {
   if (/404|model.*(not|no).*(found|exist)|does not exist|decommissioned/i.test(msg)) {
     return `El modelo configurado no existe (o ya no está disponible) en «${proveedor}». Corrija el nombre del modelo en Configuración.`
   }
+  if (/HTTP 5\d\d|bad gateway|service unavailable|overloaded|upstream/i.test(msg)) {
+    return `«${proveedor}» no está disponible en este momento (error temporal del proveedor o servicio saturado). El sistema lo reintentará con el siguiente proveedor de la cadena o más tarde.`
+  }
   if (/timeout|abort|deadline/i.test(msg)) {
     return `«${proveedor}» tardó demasiado en responder. Intente de nuevo o elija un modelo más rápido.`
   }
@@ -125,22 +128,40 @@ export async function llamarProveedor(p: ProveedorIA, sistemaExtra: string, usua
   return quitarCercas(contenido)
 }
 
+// La generación con IA corre en Vercel, que cancela la función al llegar a los
+// 60 s (maxDuration). Por eso TODA la cadena de proveedores comparte un
+// presupuesto único por debajo de ese límite: si el proveedor activo se cuelga
+// (modelo gratuito saturado), los RESPALDOS aún tienen tiempo de responder y
+// el usuario recibe un error claro en vez de un corte a ciegas a los 60 s.
+const PRESUPUESTO_CADENA_MS = 55_000
+const INTENTO_MINIMO_MS = 6_000
+const INTENTO_MAXIMO_MS = 45_000
+
 export async function pedirTexto(sistemaExtra: string, usuario: string, modeloSolicitado?: string): Promise<string> {
   // 1) proveedores personalizados (Configuración): primero el activo y, si
   //    falla (cuota, clave, saturación, caída), se intenta automáticamente con
-  //    los respaldos configurados en el orden guardado.
+  //    los respaldos configurados en el orden guardado. Cada intento consume
+  //    del presupuesto común: nunca se excede el límite de la función.
   const lista = await proveedoresIAOrdenados()
-  let falloPrincipal: string | null = null
+  const t0 = Date.now()
+  let falloPrincipal: { msg: string; nombre: string } | null = null
+  const intentados: string[] = []
   for (const proveedor of lista) {
+    const restante = PRESUPUESTO_CADENA_MS - (Date.now() - t0)
+    if (restante < INTENTO_MINIMO_MS) break // sin presupuesto para otro intento útil
     try {
-      return await llamarProveedor(proveedor, sistemaExtra, usuario, 45_000)
+      return await llamarProveedor(proveedor, sistemaExtra, usuario, Math.min(INTENTO_MAXIMO_MS, restante))
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
-      if (falloPrincipal === null) falloPrincipal = msg
+      falloPrincipal ??= { msg, nombre: proveedor.nombre }
+      intentados.push(proveedor.nombre)
     }
   }
   if (lista.length && falloPrincipal !== null) {
-    throw new Error(mensajeAmigableIA(falloPrincipal, lista[0].nombre))
+    const detalle = intentados.length > 1
+      ? ` Se intentaron ${intentados.length} proveedores (${intentados.slice(0, 3).join(', ')}${intentados.length > 3 ? ', …' : ''}).`
+      : ''
+    throw new Error(`${mensajeAmigableIA(falloPrincipal.msg, falloPrincipal.nombre)}${detalle}`)
   }
   // 2) proveedor por variables de entorno / gateway interno (comportamiento original)
   const zai = await obtenerCliente()

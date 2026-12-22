@@ -11,6 +11,7 @@ export type ReglaClave = {
 }
 
 const REGLAS: ReglaClave[] = [
+  { coincide: /deepseek/i, nombre: 'DeepSeek', prefijos: ['sk-'], donde: 'platform.deepseek.com/api_keys' },
   { coincide: /groq/i, nombre: 'Groq', prefijos: ['gsk_'], donde: 'console.groq.com/keys' },
   { coincide: /generativelanguage|googleapis|gemini|google/i, nombre: 'Google Gemini', prefijos: ['AIza'], donde: 'aistudio.google.com/apikey' },
   { coincide: /openrouter/i, nombre: 'OpenRouter', prefijos: ['sk-or-'], donde: 'openrouter.ai/keys' },

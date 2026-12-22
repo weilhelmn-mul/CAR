@@ -12,7 +12,14 @@ export async function api<T>(url: string, opciones?: RequestInit): Promise<T> {
   // Acepta respuestas no-JSON (ej. error 500 HTML) sin romper con SyntaxError
   let datos: { error?: string } | null = null
   try { datos = await res.json() } catch { /* cuerpo no JSON */ }
-  if (!res.ok) throw new Error(datos?.error ?? `Error ${res.status} de comunicación con el servidor`)
+  if (!res.ok) {
+    // 504: la función del servidor agotó su tiempo (p. ej. informe largo con IA
+    // cuando el proveedor va lento) — mensaje orientado al usuario
+    const porEstado = res.status === 504
+      ? 'El servidor tardó demasiado en responder (límite de tiempo de la función). Intente de nuevo: los proveedores de IA de la cadena se ajustan automáticamente, y si persiste use un modelo más rápido en Configuración.'
+      : undefined
+    throw new Error(datos?.error ?? porEstado ?? `Error ${res.status} de comunicación con el servidor`)
+  }
   return datos as T
 }
 
