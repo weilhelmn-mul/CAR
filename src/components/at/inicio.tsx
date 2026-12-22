@@ -61,7 +61,8 @@ export default function Inicio({ onAbrirFicha, onIrA }: { onAbrirFicha: (id: num
   }, [activos])
 
   const cumpleanosMes = useMemo(() => lista
-    .filter((d) => new Date(d.fechaNacimiento).getUTCMonth() === new Date().getUTCMonth())
+    // fechaNacimiento puede ser null (NO CONSTA, fichas sin padrón): fuera de la lista de cumpleaños
+    .filter((d) => d.fechaNacimiento && new Date(d.fechaNacimiento).getUTCMonth() === new Date().getUTCMonth())
     .sort((a, b) => new Date(a.fechaNacimiento).getUTCDate() - new Date(b.fechaNacimiento).getUTCDate()), [lista])
 
   const activosPad = activos.filter((d) => d.pad).length

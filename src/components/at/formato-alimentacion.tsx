@@ -74,7 +74,9 @@ export default function FormatoAlimentacion() {
             <TableBody>
               {cargando && <TableRow><TableCell colSpan={8} className="py-8 text-center">Cargando…</TableCell></TableRow>}
               {filas.map((f, i) => {
-                const cumple = cumpleEnQuincena(new Date(f.deportista.fechaNacimiento), q)
+                // fechaNacimiento puede ser null (NO CONSTA, fichas sin padrón): sin cumpleaños en la quincena
+                const nac = f.deportista.fechaNacimiento ? new Date(f.deportista.fechaNacimiento) : null
+                const cumple = nac ? cumpleEnQuincena(nac, q) : false
                 return (
                   <TableRow key={f.deportista.id} className={cumple ? 'bg-amber-50' : ''}>
                     <TableCell>{i + 1}</TableCell>

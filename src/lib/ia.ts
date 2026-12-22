@@ -285,7 +285,7 @@ export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): {
       Object.entries(form).filter(([k, v]) => !['horario', 'asistencia', 'cumplimiento'].includes(k) && typeof v === 'string' && v.trim() !== ''),
     )
     const resumen = {
-      Deportista: `${atleta.nombre} (${atleta.sexo}, categoría ${atleta.categoria}, ${atleta.edad} años)`,
+      Deportista: `${atleta.nombre} (${atleta.sexo}, categoría ${atleta.categoria}, ${atleta.edad != null ? `${atleta.edad} años` : 'sin edad registrada: fecha de nacimiento NO CONSTA en la ficha'})`,
       Deporte: `${atleta.deporte} — prueba: ${atleta.prueba} — nivel ${atleta.nivelTecnico} (${atleta.modalidad})`,
       Entrenador: atleta.entrenador,
       Periodo: periodo,
