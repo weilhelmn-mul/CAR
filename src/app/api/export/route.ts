@@ -109,7 +109,13 @@ export async function GET(req: NextRequest) {
       nombre = `FORMATO AT-F9 - ${nombreMes(refMes)} ${anioDe(refMes)}.xlsx`
     } else if (tipo === 'analisis') {
       const tipoP = (searchParams.get('tipoPeriodo') ?? 'MENSUAL') as TipoPeriodo
-      const ag = await calcularEstadisticas(tipoP, refMes)
+      // deportistas que el administrador considera para las medallas del periodo
+      // (lista «1,5,23»); sin el parámetro se aplican los valores por defecto
+      const idsParam = searchParams.get('idsMedallas')
+      const idsM = idsParam === null
+        ? undefined
+        : idsParam.split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0).slice(0, 300)
+      const ag = await calcularEstadisticas(tipoP, refMes, undefined, idsM)
       xlsx = await exportAnalisis(ag)
       nombre = `ANALISIS DEPORTIVO - ${ag.etiqueta}.xlsx`
     } else if (tipo === 'rendimiento') {

@@ -35,7 +35,12 @@ async function conCache<T>(clave: string, consulta: () => Promise<T>): Promise<{
   }
 }
 
-export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, deportistaId?: number) {
+export type MedallaDeportista = {
+  id: number; nombre: string; categoria: string; activo: boolean; retirado: boolean
+  oro: number; plata: number; bronce: number; total: number
+}
+
+export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, deportistaId?: number, idsMedallas?: number[]) {
   const r = rangoPeriodo(tipo, ref)
   const rPrev = rangoPeriodo(tipo, periodoAnterior(tipo, ref))
 
@@ -130,12 +135,45 @@ export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, depor
 
   const ingresos = todos.filter((d) => d.fechaIngreso && d.fechaIngreso >= r.desde && d.fechaIngreso < r.hasta).length
 
-  // medallas del periodo según el puesto registrado en cada resultado: 1 = oro, 2 = plata, 3 = bronce
-  const medallas = {
-    oro: resultados.filter((res) => res.puesto === 1).length,
-    plata: resultados.filter((res) => res.puesto === 2).length,
-    bronce: resultados.filter((res) => res.puesto === 3).length,
-  }
+  // Medallas del periodo según el puesto registrado en cada resultado: 1 = oro,
+  // 2 = plata, 3 = bronce. Se arma primero el desglose por deportista y DESPUÉS
+  // se suma solo lo que corresponde:
+  //   · sin idsMedallas → por defecto SOLO suman los deportistas activos
+  //     (activo y no retirado); los inactivos/retirados quedan excluidos.
+  //   · con idsMedallas (el administrador decidió qué deportistas considerar
+  //     desde la interfaz ANÁLISIS) → suman exactamente los elegidos.
+  //   · cuando la estadística es de UN deportista (deportistaId), se conserva
+  //     su conteo propio tal cual.
+  const medallasPorDep = new Map<number, { o: number; p: number; b: number }>()
+  resultados.forEach((res) => {
+    if (res.puesto !== 1 && res.puesto !== 2 && res.puesto !== 3) return
+    const m = medallasPorDep.get(res.deportistaId) ?? { o: 0, p: 0, b: 0 }
+    if (res.puesto === 1) m.o += 1; else if (res.puesto === 2) m.p += 1; else m.b += 1
+    medallasPorDep.set(res.deportistaId, m)
+  })
+  const medallasPorDeportista: MedallaDeportista[] = [...medallasPorDep.entries()].map(([id, m]) => {
+    const dep = todos.find((d) => d.id === id)
+    return {
+      id,
+      nombre: dep ? nombreCompleto(dep) : `Deportista ${id}`,
+      categoria: dep?.categoria ?? '',
+      activo: Boolean(dep?.activo),
+      retirado: Boolean(dep?.retirado),
+      oro: m.o, plata: m.p, bronce: m.b, total: m.o + m.p + m.b,
+    }
+  }).sort((a, b) => b.total - a.total || b.oro - a.oro || a.nombre.localeCompare(b.nombre))
+
+  const idsConsiderados = idsMedallas !== undefined
+    ? idsMedallas
+    : deportistaId !== undefined
+      ? [deportistaId]
+      : activos.map((d) => d.id) // por defecto: solo deportistas activos
+  const considerados = new Set(idsConsiderados)
+  const medallas = { oro: 0, plata: 0, bronce: 0 }
+  medallasPorDeportista.forEach((x) => {
+    if (!considerados.has(x.id)) return
+    medallas.oro += x.oro; medallas.plata += x.plata; medallas.bronce += x.bronce
+  })
 
   // resultados del periodo agrupados por especialidad del catálogo (velocidad,
   // medio fondo, marcha, lanzamientos…); las pruebas fuera del catálogo van a OTRAS
@@ -157,6 +195,7 @@ export async function calcularEstadisticas(tipo: TipoPeriodo, ref: string, depor
     pad: activos.filter((d) => d.pad).length,
     ingresos, resultados: resultados.length,
     medallas: { ...medallas, total: medallas.oro + medallas.plata + medallas.bronce },
+    medallasPorDeportista,
     porCategoria: contar((d) => d.categoria),
     porSexo: contar((d) => d.sexo),
     porDeporte: contar((d) => d.deporte),

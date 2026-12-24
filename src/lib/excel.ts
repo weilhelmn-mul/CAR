@@ -395,6 +395,8 @@ export type MejorMarca = { deportistaId: number; nombre: string; categoria: stri
 export type Agregados = {
   etiqueta: string; tipo: string; ref: string
   totalDeportistas: number; activos: number; pad: number; ingresos: number; resultados: number
+  medallas: { oro: number; plata: number; bronce: number; total: number }
+  medallasPorDeportista?: { id: number; nombre: string; categoria: string; activo: boolean; retirado: boolean; oro: number; plata: number; bronce: number; total: number }[]
   porCategoria: { clave: string; total: number }[]; porSexo: { clave: string; total: number }[]
   porDeporte: { clave: string; total: number }[]; porModalidad: { clave: string; total: number }[]
   porEspecialidad: { clave: string; total: number }[]
@@ -413,6 +415,7 @@ export async function exportAnalisis(ag: Agregados): Promise<Buffer> {
     ['Total de deportistas registrados', ag.totalDeportistas], ['Deportistas activos', ag.activos],
     ['Con seguro PAD', ag.pad], ['Nuevos ingresos en el periodo', ag.ingresos],
     ['Registros de resultados en el periodo', ag.resultados],
+    ['Medallas del periodo', `${ag.medallas.oro} de oro · ${ag.medallas.plata} de plata · ${ag.medallas.bronce} de bronce (total ${ag.medallas.total})`],
   ]
   kpis.forEach((k, i) => {
     r1.getCell(i + 3, 1).value = k[0]; r1.getCell(i + 3, 1).font = { bold: true, size: 10 }

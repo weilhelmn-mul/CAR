@@ -207,7 +207,13 @@ export async function POST(req: NextRequest) {
     if (tipo === 'informe_analisis') {
       const tipoP = (String(b.tipoPeriodo ?? 'MENSUAL')) as TipoPeriodo
       const ref = String(b.ref ?? refMes)
-      const estad = await calcularEstadisticas(tipoP, ref)
+      // deportistas que el administrador considera para las medallas del periodo
+      // (la interfaz ANÁLISIS envía la lista cuando existe): el informe refleja
+      // exactamente los números que la pantalla muestra
+      const idsM = Array.isArray(b.idsMedallas)
+        ? b.idsMedallas.map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 300)
+        : undefined
+      const estad = await calcularEstadisticas(tipoP, ref, undefined, idsM)
       const datos = { Periodo: estad.etiqueta, ...estad, detalle: undefined }
       const { sistema, usuario } = construirPrompt('informe_analisis', datos)
       return NextResponse.json({ texto: limpiarMarkdown(await pedirTexto(sistema, usuario, modeloSel)) })

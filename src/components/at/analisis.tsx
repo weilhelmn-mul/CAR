@@ -14,6 +14,7 @@ type Estad = {
   etiqueta: string; activos: number; pad: number; ingresos: number; resultados: number
   stale?: boolean
   medallas: { oro: number; plata: number; bronce: number; total: number }
+  medallasPorDeportista?: MedallasDep[]
   porCategoria: { clave: string; total: number }[]
   porSexo: { clave: string; total: number }[]
   porDeporte: { clave: string; total: number }[]
@@ -24,6 +25,15 @@ type Estad = {
   detalle: { fecha: string; nombre: string; categoria: string; prueba: string; marca: string; puesto: number | null; competencia: string; nivel: string | null }[]
 }
 
+// desglose de medallas por deportista dentro del periodo (servidor)
+type MedallasDep = {
+  id: number; nombre: string; categoria: string; activo: boolean; retirado: boolean
+  oro: number; plata: number; bronce: number; total: number
+}
+
+// colores fijos de medallas (mismos que la trayectoria)
+const ORO = '#f59e0b', PLATA = '#94a3b8', BRONCE = '#ea580c'
+
 export default function Analisis() {
   const [tipo, setTipo] = useState<TipoPeriodo>('MENSUAL')
   const [mes, setMes] = useState(new Date().toISOString().slice(0, 7))
@@ -33,6 +43,11 @@ export default function Analisis() {
   const [errorCarga, setErrorCarga] = useState<string | null>(null)
   const [informe, setInforme] = useState('')
   const [iaCargando, setIaCargando] = useState(false)
+  // deportistas que el administrador CONSIDERA para las medallas del periodo:
+  // por defecto solo los activos; puede incluir o excluir cualquiera de la lista
+  const [idsMedallas, setIdsMedallas] = useState<number[]>([])
+
+  const activosConMedalla = (e: Estad) => (e.medallasPorDeportista ?? []).filter((x) => x.activo && !x.retirado).map((x) => x.id)
 
   useEffect(() => {
     setCargando(true)
@@ -44,17 +59,38 @@ export default function Analisis() {
     setInforme('')
   }, [tipo, ref])
 
+  // al cargar/cambiar de periodo la selección vuelve a su valor por defecto: solo activos
+  useEffect(() => {
+    if (est) setIdsMedallas(activosConMedalla(est))
+  }, [est])
+
   const generarInforme = async () => {
     setIaCargando(true)
     try {
-      const r = await api<{ texto: string }>('/api/ia', { method: 'POST', body: cuerpoIA({ tipo: 'informe_analisis', tipoPeriodo: tipo, ref }) })
+      // el informe refleja exactamente los deportistas que la pantalla considera:
+      // sin selección del servidor se usa el mismo conjunto de la vista
+      const cuerpo: Record<string, unknown> = { tipo: 'informe_analisis', tipoPeriodo: tipo, ref }
+      if (est?.medallasPorDeportista) cuerpo.idsMedallas = idsMedallas
+      const r = await api<{ texto: string }>('/api/ia', { method: 'POST', body: cuerpoIA(cuerpo) })
       setInforme(r.texto)
     } catch (e) {
       setInforme(`No se pudo generar el informe IA: ${e instanceof Error ? e.message : 'error'}`)
     } finally { setIaCargando(false) }
   }
 
-  const params = { tipo: 'analisis', tipoPeriodo: tipo, periodo: ref }
+  // medallas que la pantalla muestra: suma de los deportistas considerados
+  const considerar = new Set(idsMedallas)
+  const medVista = (() => {
+    const base = { oro: 0, plata: 0, bronce: 0 }
+    if (!est?.medallasPorDeportista) return est ? est.medallas : { ...base, total: 0 }
+    est.medallasPorDeportista.forEach((x) => {
+      if (!considerar.has(x.id)) return
+      base.oro += x.oro; base.plata += x.plata; base.bronce += x.bronce
+    })
+    return { ...base, total: base.oro + base.plata + base.bronce }
+  })()
+
+  const params = { tipo: 'analisis', tipoPeriodo: tipo, periodo: ref, ...(est?.medallasPorDeportista ? { idsMedallas: idsMedallas.join(',') } : {}) }
   // etiquetas cortas de mes para el eje X cuando hay varios meses ("NOVIEMBRE 2026" → "NOV")
   const cortoMes = (v: string) => v.split(' ')[0].slice(0, 3)
 
@@ -114,10 +150,10 @@ export default function Analisis() {
             <TituloSeccion>Medallas del periodo</TituloSeccion>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {([
-                { k: 'oro', n: 'ORO', v: est.medallas.oro, chip: 'bg-amber-50 text-amber-800 border-amber-300', ic: 'text-amber-500' },
-                { k: 'plata', n: 'PLATA', v: est.medallas.plata, chip: 'bg-slate-100 text-slate-700 border-slate-300', ic: 'text-slate-400' },
-                { k: 'bronce', n: 'BRONCE', v: est.medallas.bronce, chip: 'bg-orange-50 text-orange-800 border-orange-300', ic: 'text-orange-600' },
-                { k: 'total', n: 'TOTALES', v: est.medallas.total, chip: 'bg-red-50 text-red-900 border-red-300', ic: 'text-red-800' },
+                { k: 'oro', n: 'ORO', v: medVista.oro, chip: 'bg-amber-50 text-amber-800 border-amber-300', ic: 'text-amber-500' },
+                { k: 'plata', n: 'PLATA', v: medVista.plata, chip: 'bg-slate-100 text-slate-700 border-slate-300', ic: 'text-slate-400' },
+                { k: 'bronce', n: 'BRONCE', v: medVista.bronce, chip: 'bg-orange-50 text-orange-800 border-orange-300', ic: 'text-orange-600' },
+                { k: 'total', n: 'TOTALES', v: medVista.total, chip: 'bg-red-50 text-red-900 border-red-300', ic: 'text-red-800' },
               ] as const).map((m) => (
                 <div key={m.k} className={`flex items-center gap-3 rounded-lg border p-3 ${m.chip}`}>
                   {m.k === 'total' ? <Trophy className={`h-8 w-8 shrink-0 ${m.ic}`} /> : <Medal className={`h-8 w-8 shrink-0 ${m.ic}`} />}
@@ -128,7 +164,52 @@ export default function Analisis() {
                 </div>
               ))}
             </div>
-            <p className="mt-2 text-xs text-slate-500">Se cuentan los resultados del periodo con puesto registrado: 1° = oro, 2° = plata, 3° = bronce.</p>
+            <p className="mt-2 text-xs text-slate-500">
+              Se cuentan los resultados del periodo con puesto registrado: 1° = oro, 2° = plata, 3° = bronce.
+              Por defecto <b>solo suman los deportistas activos</b>; el administrador puede considerar otros deportistas en la lista siguiente.
+            </p>
+
+            {est.medallasPorDeportista && est.medallasPorDeportista.length > 0 && (
+              <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-600">Deportistas que suman medallas ({idsMedallas.length} de {est.medallasPorDeportista.length} considerados)</p>
+                  <div className="ml-auto flex gap-1">
+                    {([
+                      { n: 'Solo activos', a: () => setIdsMedallas(activosConMedalla(est)) },
+                      { n: 'Todos', a: () => setIdsMedallas(est.medallasPorDeportista!.map((x) => x.id)) },
+                      { n: 'Ninguno', a: () => setIdsMedallas([]) },
+                    ] as const).map((b) => (
+                      <button key={b.n} onClick={b.a} className="rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-red-50 hover:border-red-300 hover:text-red-900">{b.n}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid gap-1 sm:grid-cols-2">
+                  {est.medallasPorDeportista.map((x) => (
+                    <label key={x.id} className="flex flex-wrap items-center gap-2 rounded-md border border-slate-200 bg-white px-2 py-1.5 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={considerar.has(x.id)}
+                        onChange={(e) => setIdsMedallas((v) => e.target.checked ? [...v, x.id] : v.filter((i) => i !== x.id))}
+                        className="h-3.5 w-3.5 shrink-0 accent-red-800"
+                      />
+                      <span className="font-medium text-slate-800">{x.nombre}</span>
+                      <span className="text-slate-400">{x.categoria}</span>
+                      {(!x.activo || x.retirado) && (
+                        <span className="rounded bg-red-100 px-1 py-0.5 text-[10px] font-bold text-red-800">{x.retirado ? 'RETIRADO' : 'INACTIVO'}</span>
+                      )}
+                      <span className="ml-auto flex shrink-0 gap-1">
+                        {x.oro > 0 && <span className="rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white" style={{ background: ORO }}>{x.oro} ORO</span>}
+                        {x.plata > 0 && <span className="rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white" style={{ background: PLATA }}>{x.plata} PLATA</span>}
+                        {x.bronce > 0 && <span className="rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white" style={{ background: BRONCE }}>{x.bronce} BRONCE</span>}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                  La selección aplica a las tarjetas de arriba, al informe técnico IA y a la exportación XLSX/PDF del análisis.
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
