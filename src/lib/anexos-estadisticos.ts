@@ -8,49 +8,22 @@
 //     resto sin medallas) y muestra una fila de sección por cada CAR oficial
 //     (Arequipa, Cusco, Junín, Loreto, VIDENA), según la plantilla IPD.
 //   · anexo4 — nómina de deportistas del programa CAR del año.
-// Reglas de datos:
-//   · F2.10 y anexo4 solo consideran deportistas ACTIVOS y no retirados.
-//   · anexo3 suma las medallas de los deportistas activos (o los que el
-//     administrador considere vía idsMedallas, igual que ANÁLISIS).
-//   · F2.10 cuenta un deportista en el trimestre en que ya estaba ingresado
-//     al CAR (fechaIngreso <= fin del trimestre; sin ingreso registrado se
-//     considera presente todo el año).
-//   · Con trimestre (1..4) el documento se llena SOLO con ese trimestre:
-//     F2.10 llena únicamente su bloque de columnas, anexo3 solo los meses del
-//     trimestre y anexo4 corta la nómina al fin de ese trimestre.
+// Toda la LÓGICA DE DATOS vive en `anexos-datos.ts`, compartida con la vista
+// previa de la APP (/api/anexos/preview): lo que se ve es lo que se genera.
+// Aquí solo queda el volcado al libro Excel (estilos, merges y fórmulas).
 // ============================================================================
 import ExcelJS from 'exceljs'
 import path from 'path'
 import fs from 'fs'
 import { MESES_ES } from './periodos'
+import {
+  datosF210, datosAnexo3, datosAnexo4, FILAS_F210,
+  type DeportistaAnexo, type ResultadoAnexo, type DatosF210, type DatosAnexo3, type DatosAnexo4,
+} from './anexos-datos'
+
+export type { DeportistaAnexo, ResultadoAnexo }
 
 const plantilla = (nombre: string) => path.join(process.cwd(), 'templates', nombre)
-
-export type DeportistaAnexo = {
-  id: number
-  apellidoPaterno: string
-  apellidoMaterno: string
-  nombres: string
-  dni: string
-  sexo: string
-  fechaIngreso: Date | string | null
-  deporte: string
-  fechaNacimiento: Date | string | null
-  nivelTecnico: string
-  activo: boolean
-  retirado: boolean
-}
-
-export type ResultadoAnexo = {
-  deportistaId: number
-  fecha: Date | string
-  competencia: string
-  prueba: string
-  sede: string | null
-  puesto: number | null
-  nivel: string | null
-  dep: DeportistaAnexo
-}
 
 type Estilo = Partial<ExcelJS.Style> | undefined
 
@@ -77,38 +50,6 @@ function aplicarFila(ws: ExcelJS.Worksheet, fila: number, colIni: number, colFin
   }
 }
 
-const aFecha = (v: unknown): Date | null => {
-  if (!v) return null
-  const d = new Date(v as string | Date)
-  return Number.isNaN(d.getTime()) ? null : d
-}
-
-// "ATLETISMO" → "Atletismo"; "PARA ATLETISMO" → "Para Atletismo"
-// "JHONS FILDER ROJAS HUILLCA" → "Jhons Filder Rojas Huillca"; "HUAMÁN" → "Huamán"
-// (capitaliza solo la primera letra de cada palabra; \b de JS no considera acentos)
-const capitalizar = (d: string) =>
-  d.toLowerCase().replace(/\s+/g, ' ').trim().replace(/(^|[\s'’\-])([a-záéíóúñü])/g, (_, p, ch) => p + ch.toUpperCase())
-
-const deporteBonito = capitalizar
-
-// nombre en capitalización natural, como la plantilla IPD
-const nombreBonito = capitalizar
-
-const nivelCol: Record<string, number> = { DECAN: 0, DC: 1, DP: 2 }
-
-const ROMANOS = ['I', 'II', 'III', 'IV']
-
-// Meses (1..12) que cubre el trimestre; 0 = año completo (1..12)
-function mesesDe(trimestre: number): [number, number] {
-  if (!trimestre) return [1, 12]
-  return [3 * (trimestre - 1) + 1, 3 * trimestre]
-}
-
-// Última fecha dentro del periodo (exclusiva como fin, inclusiva como corte de presencia/edad)
-function finDe(anio: number, trimestre: number): Date {
-  return new Date(Date.UTC(anio, trimestre ? 3 * trimestre : 12, 1))
-}
-
 export async function exportAnexos(
   anio: number,
   deportistas: DeportistaAnexo[],
@@ -120,9 +61,13 @@ export async function exportAnexos(
   const wb = new ExcelJS.Workbook()
   await wb.xlsx.load(fs.readFileSync(plantilla('ANEXOS ESTADISTICOS CAR.xlsx')) as unknown as ExcelJS.Buffer)
 
-  armarF210(wb.getWorksheet('F2.10')!, anio, deportistas, trim)
-  armarAnexo3(wb.getWorksheet('anexo3')!, anio, deportistas, resultados, idsMedallas, trim)
-  armarAnexo4(wb.getWorksheet('anexo4')!, anio, deportistas, trim)
+  const d210 = datosF210(anio, deportistas, trim)
+  const d3 = datosAnexo3(anio, deportistas, resultados, idsMedallas, trim)
+  const d4 = datosAnexo4(anio, deportistas, trim)
+
+  armarF210(wb.getWorksheet('F2.10')!, trim, d210)
+  armarAnexo3(wb.getWorksheet('anexo3')!, trim, d3)
+  armarAnexo4(wb.getWorksheet('anexo4')!, trim, d4)
 
   const ab = await wb.xlsx.writeBuffer()
   return Buffer.from(ab as ArrayBuffer)
@@ -131,9 +76,8 @@ export async function exportAnexos(
 // ============================================================
 // F2.10 — deportistas por categoría y disciplina, por trimestre
 // ============================================================
-function armarF210(ws: ExcelJS.Worksheet, anio: number, deportistas: DeportistaAnexo[], trimestre: number) {
-  const [mesIni, mesFin] = mesesDe(trimestre)
-  ws.getCell('A3').value = `PERÍODO : ${MESES_ES[mesIni - 1]} - ${MESES_ES[mesFin - 1]} ${anio}`
+function armarF210(ws: ExcelJS.Worksheet, trimestre: number, datos: DatosF210) {
+  ws.getCell('A3').value = `PERÍODO : ${datos.periodo}`
 
   // limpiar los valores viejos de la zona de datos (valores y fórmulas de fila;
   // el total de fila se reescribe después solo en las filas del CAR Cusco, igual
@@ -155,36 +99,18 @@ function armarF210(ws: ExcelJS.Worksheet, anio: number, deportistas: DeportistaA
       }
     }
   }
-  // totales por columna de la fila 38 (incluye T38 que venía con un valor suelto)
+  // totales por columna de la fila 38 (incluye T38 que venía con un valor suelto):
+  // TODAS las columnas del rango llevan fórmula, incluida DA
   const letra = (c: number) => ws.getColumn(c).letter
-  for (let c = 4; c <= 23; c++) {
-    const bloque = Math.floor((c - 4) / 5) + 1
-    if (trimestre && bloque !== trimestre) continue
+  for (const clave of Object.keys(datos.totalFila)) {
+    const c = Number(clave)
     ws.getCell(38, c).value = { formula: `SUM(${letra(c)}9:${letra(c)}37)` }
   }
 
-  // deportistas que cuentan: activos y no retirados; presentes en cada trimestre si
-  // ya habían ingresado al CAR al terminar ESE trimestre (sin ingreso registrado: todo el año);
-  // así el año completo muestra en cada bloque solo quienes estaban en ese trimestre
-  const elegibles = deportistas.filter((d) => d.activo && !d.retirado)
-  // filas del CAR Cusco según el deporte: 13 = Atletismo, 14 = Para Atletismo
-  const filaDe = (deporte: string) => (deporte.toUpperCase().includes('PARA') ? 14 : 13)
-  for (let t = 1; t <= 4; t++) {
-    if (trimestre && t !== trimestre) continue
-    const finT = finDe(anio, t)
-    const presentes = elegibles.filter((d) => {
-      const fi = aFecha(d.fechaIngreso)
-      return !fi || fi < finT
-    })
-    // cuenta por nivel y deporte (DECAN → col 0, DC → 1, DP → 2; DA no se registra en la app)
-    const cuenta = new Map<number, number[]>() // fila → [DECAN, DC, DP]
-    presentes.forEach((d) => {
-      const f = filaDe(d.deporte)
-      const arr = cuenta.get(f) ?? [0, 0, 0]
-      arr[nivelCol[d.nivelTecnico] ?? 0] += 1
-      cuenta.set(f, arr)
-    })
-    const colBase = 4 + (t - 1) * 5 // D=4, I=9, N=14, S=19
+  // valores de las filas del CAR Cusco (13 = Atletismo, 14 = Para Atletismo):
+  // solo el bloque de columnas del trimestre (o de los 4 con año completo)
+  for (const bloque of datos.bloques) {
+    const colBase = 4 + (bloque.trimestre - 1) * 5 // D=4, I=9, N=14, S=19
     // total de fila solo en las filas del CAR Cusco (como la plantilla: las demás filas
     // del formato pertenecen a otros CARs que la aplicación no gestiona y quedan vacías)
     const l1 = ws.getColumn(colBase).letter
@@ -193,10 +119,11 @@ function armarF210(ws: ExcelJS.Worksheet, anio: number, deportistas: DeportistaA
       ws.getCell(f, colBase + 4).value = { formula: `SUM(${l1}${f}:${l2}${f})` }
     }
     for (const f of [13, 14]) {
-      const arr = cuenta.get(f) ?? [0, 0, 0]
-      ws.getCell(f, colBase).value = arr[0] || null      // DECAN
-      ws.getCell(f, colBase + 1).value = arr[1] || null  // DC
-      ws.getCell(f, colBase + 2).value = arr[2] || null  // DP
+      const cel = bloque.celdas[f]
+      if (!cel) continue
+      ws.getCell(f, colBase).value = cel.decan      // DECAN
+      ws.getCell(f, colBase + 1).value = cel.dc     // DC
+      ws.getCell(f, colBase + 2).value = cel.dp     // DP
       // DA (colBase + 3) queda vacío: la base de datos no registra ese nivel
     }
   }
@@ -219,21 +146,10 @@ function totalesAnexo3(ws: ExcelJS.Worksheet, fila: number) {
   ws.getCell(fila, 10).value = { formula: `SUM(G${fila}:I${fila})` }
 }
 
-function armarAnexo3(
-  ws: ExcelJS.Worksheet,
-  anio: number,
-  deportistas: DeportistaAnexo[],
-  resultados: ResultadoAnexo[],
-  idsMedallas?: number[],
-  trimestre = 0,
-) {
+function armarAnexo3(ws: ExcelJS.Worksheet, trimestre: number, datos: DatosAnexo3) {
   const PRIMERA = 9
-  // la fila 8 es la sección «Arequipa» (primer CAR del formato, sin deportistas);
-  // de la fila 9 en adelante: Cusco (los deportistas de la aplicación) y el resto
-  // de CARs oficiales como filas de sección sin datos, igual que la plantilla
-  const CARS = ['Cusco', 'Junín', 'Loreto', 'VIDENA']
-  const [mesIni, mesFin] = mesesDe(trimestre)
-  ws.getCell('A3').value = `PERÍODO: ${MESES_ES[mesIni - 1]} - ${MESES_ES[mesFin - 1]} ${anio}`
+  const [mesIni, mesFin] = datos.mesesVisibles
+  ws.getCell('A3').value = `PERÍODO: ${datos.periodo}`
   ws.getCell('B8').value = 'Arequipa' // fila de sección del primer CAR (encabezado)
 
   // estilos modelo capturados ANTES de limpiar la zona de datos
@@ -259,103 +175,56 @@ function armarAnexo3(
     ;(row as unknown as { height?: number }).height = undefined
   }
 
-  // deportistas considerados (activos por defecto, o la lista del administrador):
-  // definen las medallas que suman Y la lista completa del anexo
-  const considerados = new Set<number>(idsMedallas ?? deportistas.filter((d) => d.activo && !d.retirado).map((d) => d.id))
-  // medallas del periodo: resultados con puesto 1 (oro), 2 (plata) o 3 (bronce);
-  // con trimestre elegido solo cuentan los resultados dentro de esos meses
-  const porDep = new Map<number, ResultadoAnexo[]>()
-  resultados.forEach((res) => {
-    if (res.puesto !== 1 && res.puesto !== 2 && res.puesto !== 3) return
-    if (!considerados.has(res.deportistaId)) return
-    const f = aFecha(res.fecha)
-    if (f) {
-      const mes = f.getUTCMonth() + 1
-      if (mes < mesIni || mes > mesFin) return
-    }
-    const lista = porDep.get(res.deportistaId) ?? []
-    lista.push(res)
-    porDep.set(res.deportistaId, lista)
-  })
-
-  // grupos: TODOS los deportistas considerados; con medallas primero y después
-  // el resto (una fila por deportista, sin datos de evento), por orden alfabético
-  const alfabetico = (a: DeportistaAnexo, b: DeportistaAnexo) =>
-    (a.apellidoPaterno + a.apellidoMaterno + a.nombres).localeCompare(b.apellidoPaterno + b.apellidoMaterno + b.nombres)
-  const conMedallas: { dep: DeportistaAnexo; eventos: ResultadoAnexo[] }[] = []
-  const sinMedallas: { dep: DeportistaAnexo; eventos: ResultadoAnexo[] }[] = []
-  for (const id of considerados) {
-    const dep = deportistas.find((d) => d.id === id)
-    if (!dep) continue
-    const eventos = (porDep.get(id) ?? []).sort((a, b) => aFecha(a.fecha)!.getTime() - aFecha(b.fecha)!.getTime())
-    ;(eventos.length ? conMedallas : sinMedallas).push({ dep, eventos })
-  }
-  conMedallas.sort((a, b) => alfabetico(a.dep, b.dep))
-  sinMedallas.sort((a, b) => alfabetico(a.dep, b.dep))
-  const grupos = [...conMedallas, ...sinMedallas]
-
   let fila = PRIMERA
-  let numero = 0
-  for (const car of CARS) {
-    const delCar = car === 'Cusco' ? grupos : []
-    // CAR sin deportistas: solo la fila de sección con su nombre
-    if (!delCar.length) {
+  for (const f of datos.filas) {
+    if (f.tipo === 'seccion') {
+      // CAR sin deportistas: solo la fila de sección con su nombre
       aplicarFila(ws, fila, 1, 46, est12)
-      ws.getCell(fila, 2).value = car
+      ws.getCell(fila, 2).value = f.car
       ws.getRow(fila).height = 18
       fila += 1
       continue
     }
-    for (const g of delCar) {
-      const dep = g.dep
-      numero += 1
-      const primera = fila
-      for (const ev of g.eventos) {
-        aplicarFila(ws, fila, 1, 46, est12)
-        ws.getCell(fila, 1).value = numero
-        ws.getCell(fila, 2).value = car
-        ws.getCell(fila, 3).value = nombreBonito(`${dep.nombres} ${dep.apellidoPaterno} ${dep.apellidoMaterno}`)
-        // tipo evento: 1 = Nacional, 2 = Internacional
-        ws.getCell(fila, 4).value = (ev.nivel ?? '').toUpperCase().includes('INTERNACIONAL') ? 2 : 1
-        // denominación: evento / sede / prueba en líneas separadas
-        const lineas = [String(ev.competencia ?? '').trim()]
-        if (ev.sede && String(ev.sede).trim()) lineas.push(String(ev.sede).trim())
-        if (ev.prueba && String(ev.prueba).trim()) lineas.push(String(ev.prueba).trim())
-        ws.getCell(fila, 5).value = lineas.join('\n')
-        ws.getCell(fila, 6).value = deporteBonito(dep.deporte)
-        // totales de la fila (oro, plata, bronce y suma) sobre los 12 meses
-        totalesAnexo3(ws, fila)
-        // marca de la medalla en el mes del resultado: 1 = oro, 2 = plata, 3 = bronce
-        const f = aFecha(ev.fecha)
-        if (f) {
-          const mes = f.getUTCMonth() + 1
-          const colMes = 11 + (mes - 1) * 3 // K=ENE, N=FEB, …
-          ws.getCell(fila, colMes + (ev.puesto === 1 ? 0 : ev.puesto === 2 ? 1 : 2)).value = 1
-        }
-        // altura según el contenido (los combinados no crecen solos)
-        const filasNombre = Math.ceil((dep.nombres + dep.apellidoPaterno + dep.apellidoMaterno).length / 20)
-        const filasEvento = lineas.length
-        ws.getRow(fila).height = Math.max(filasNombre, filasEvento, 1) * 14.25
-        fila += 1
-      }
-      // deportista sin medallas en el periodo: una fila con Nº, CAR, nombre y
-      // disciplina (sin tipo evento ni denominación), con totales en blanco
-      if (!g.eventos.length) {
-        aplicarFila(ws, fila, 1, 46, est12)
-        ws.getCell(fila, 1).value = numero
-        ws.getCell(fila, 2).value = car
-        ws.getCell(fila, 3).value = nombreBonito(`${dep.nombres} ${dep.apellidoPaterno} ${dep.apellidoMaterno}`)
-        ws.getCell(fila, 6).value = deporteBonito(dep.deporte)
-        totalesAnexo3(ws, fila)
-        ws.getRow(fila).height = 18
-        fila += 1
-      }
-      // el encabezado del grupo (Nº, CAR y nombre) se combina a lo largo de sus eventos;
-      // los estilos de las esclavas ya quedaron aplicados, por eso se combina sin estilo
-      if (fila - 1 > primera) {
-        for (const col of ['A', 'B', 'C']) {
-          ws.mergeCellsWithoutStyle(`${col}${primera}:${col}${fila - 1}`)
-        }
+    const dep = f
+    const primera = fila
+    for (const ev of dep.eventos) {
+      aplicarFila(ws, fila, 1, 46, est12)
+      ws.getCell(fila, 1).value = dep.numero
+      ws.getCell(fila, 2).value = dep.car
+      ws.getCell(fila, 3).value = dep.nombre
+      // tipo evento: 1 = Nacional, 2 = Internacional
+      ws.getCell(fila, 4).value = ev.tipoEvento
+      // denominación: evento / sede / prueba en líneas separadas
+      ws.getCell(fila, 5).value = ev.denominacion
+      ws.getCell(fila, 6).value = dep.disciplina
+      // totales de la fila (oro, plata, bronce y suma) sobre los 12 meses
+      totalesAnexo3(ws, fila)
+      // marca de la medalla en el mes del resultado: 1 = oro, 2 = plata, 3 = bronce
+      const colMes = 11 + (ev.mes - 1) * 3 // K=ENE, N=FEB, …
+      ws.getCell(fila, colMes + (ev.puesto === 1 ? 0 : ev.puesto === 2 ? 1 : 2)).value = 1
+      // altura según el contenido (los combinados no crecen solos)
+      const filasNombre = Math.ceil((dep.nombre.replace(/\s/g, '')).length / 20)
+      const filasEvento = ev.denominacion.split('\n').length
+      ws.getRow(fila).height = Math.max(filasNombre, filasEvento, 1) * 14.25
+      fila += 1
+    }
+    // deportista sin medallas en el periodo: una fila con Nº, CAR, nombre y
+    // disciplina (sin tipo evento ni denominación), con totales en blanco
+    if (!dep.eventos.length) {
+      aplicarFila(ws, fila, 1, 46, est12)
+      ws.getCell(fila, 1).value = dep.numero
+      ws.getCell(fila, 2).value = dep.car
+      ws.getCell(fila, 3).value = dep.nombre
+      ws.getCell(fila, 6).value = dep.disciplina
+      totalesAnexo3(ws, fila)
+      ws.getRow(fila).height = 18
+      fila += 1
+    }
+    // el encabezado del grupo (Nº, CAR y nombre) se combina a lo largo de sus eventos;
+    // los estilos de las esclavas ya quedaron aplicados, por eso se combina sin estilo
+    if (fila - 1 > primera) {
+      for (const col of ['A', 'B', 'C']) {
+        ws.mergeCellsWithoutStyle(`${col}${primera}:${col}${fila - 1}`)
       }
     }
   }
@@ -386,18 +255,10 @@ function armarAnexo3(
 // ============================================================
 // anexo4 — nómina de deportistas del programa CAR del año
 // ============================================================
-function armarAnexo4(ws: ExcelJS.Worksheet, anio: number, deportistas: DeportistaAnexo[], trimestre = 0) {
+function armarAnexo4(ws: ExcelJS.Worksheet, trimestre: number, datos: DatosAnexo4) {
   const PRIMERA = 8
-  ws.getCell('A2').value = `NÓMINA DE DEPORTISTAS DEL PROGRAMA DE CENTRO DE ALTO RENDIMIENTO (CAR), ${anio}`
-  if (trimestre) {
-    // fecha de corte: último mes del trimestre elegido
-    const mesCorte = MESES_ES[3 * trimestre - 1]
-    ws.getCell('A4').value = `Fecha: ${mesCorte.charAt(0)}${mesCorte.slice(1).toLowerCase()} del ${anio}`
-  } else {
-    const hoy = new Date()
-    const mesHoy = MESES_ES[hoy.getUTCMonth()]
-    ws.getCell('A4').value = `Fecha: ${mesHoy.charAt(0)}${mesHoy.slice(1).toLowerCase()} del ${hoy.getUTCFullYear()}`
-  }
+  ws.getCell('A2').value = datos.titulo
+  ws.getCell('A4').value = datos.fecha
 
   const est8 = capturarFila(ws, 8, 1, 13)
   for (let r = PRIMERA; r <= Math.max(ws.rowCount, 26); r++) {
@@ -409,48 +270,21 @@ function armarAnexo4(ws: ExcelJS.Worksheet, anio: number, deportistas: Deportist
     ;(row as unknown as { height?: number }).height = undefined
   }
 
-  // nómina del periodo: activos y no retirados que ya estaban en el CAR al cierre
-  // (año completo o fin del trimestre elegido; sin ingreso registrado: presente)
-  const finPeriodo = finDe(anio, trimestre)
-  const lista = deportistas
-    .filter((d) => {
-      if (!d.activo || d.retirado) return false
-      const fi = aFecha(d.fechaIngreso)
-      return !fi || fi < finPeriodo
-    })
-    .sort((a, b) =>
-      (a.apellidoPaterno + a.apellidoMaterno + a.nombres).localeCompare(b.apellidoPaterno + b.apellidoMaterno + b.nombres),
-    )
-
-  lista.forEach((d, i) => {
+  datos.lista.forEach((d, i) => {
     const fila = PRIMERA + i
     aplicarFila(ws, fila, 1, 13, est8)
-    ws.getCell(fila, 1).value = i + 1
-    ws.getCell(fila, 2).value = 'CUSCO'
-    ws.getCell(fila, 3).value = String(d.apellidoPaterno).toUpperCase()
-    ws.getCell(fila, 4).value = String(d.apellidoMaterno).toUpperCase()
-    ws.getCell(fila, 5).value = String(d.nombres).toUpperCase()
-    const dni = String(d.dni ?? '').trim()
-    ws.getCell(fila, 6).value = /^\d+$/.test(dni) ? Number(dni) : dni
-    ws.getCell(fila, 7).value = String(d.sexo).toUpperCase()
-    // edad al cierre del periodo: 31 de diciembre (año) o último día del trimestre
-    const fnac = aFecha(d.fechaNacimiento)
-    if (fnac) {
-      const corte = new Date(Date.UTC(anio, trimestre ? 3 * trimestre : 12, 0)) // último día incluido
-      let edad = corte.getUTCFullYear() - fnac.getUTCFullYear()
-      const dm = corte.getUTCMonth() - fnac.getUTCMonth()
-      if (dm < 0 || (dm === 0 && corte.getUTCDate() < fnac.getUTCDate())) edad -= 1
-      ws.getCell(fila, 8).value = Math.max(edad, 0)
-    } else {
-      ws.getCell(fila, 8).value = null
-    }
-    ws.getCell(fila, 9).value = String(d.deporte).toUpperCase()
-    const fi = aFecha(d.fechaIngreso)
-    ws.getCell(fila, 10).value = fi ?? ''
-    // permanencia: 1 = nuevo (ingresó dentro del año), 2 = continúa
-    const nuevo = fi && fi.getUTCFullYear() === anio
-    ws.getCell(fila, 11).value = nuevo ? 1 : 2
-    ws.getCell(fila, 12).value = d.nivelTecnico
-    ws.getCell(fila, 13).value = d.nivelTecnico
+    ws.getCell(fila, 1).value = d.n
+    ws.getCell(fila, 2).value = d.car
+    ws.getCell(fila, 3).value = d.paterno
+    ws.getCell(fila, 4).value = d.materno
+    ws.getCell(fila, 5).value = d.nombres
+    ws.getCell(fila, 6).value = /^\d+$/.test(d.dni) ? Number(d.dni) : d.dni
+    ws.getCell(fila, 7).value = d.sexo
+    ws.getCell(fila, 8).value = d.edad
+    ws.getCell(fila, 9).value = d.disciplina
+    ws.getCell(fila, 10).value = d.ingreso ?? ''
+    ws.getCell(fila, 11).value = d.permanencia
+    ws.getCell(fila, 12).value = d.nivelInicial
+    ws.getCell(fila, 13).value = d.nivelTermino
   })
 }
