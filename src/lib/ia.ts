@@ -133,37 +133,63 @@ export async function llamarProveedor(p: ProveedorIA, sistemaExtra: string, usua
 // presupuesto único por debajo de ese límite: si el proveedor activo se cuelga
 // (modelo gratuito saturado), los RESPALDOS aún tienen tiempo de responder y
 // el usuario recibe un error claro en vez de un corte a ciegas a los 60 s.
+//
+// Reparto del presupuesto: cada proveedor personalizado recibe un intento de
+// máx. 15 s (antes 45 s: con dos modelos gratuitos colgados se agotaba el
+// presupuesto y los demás respaldos jamás se intentaban) y se RESERVA un hueco
+// para el gateway interno, que siempre se intenta al final aunque existan
+// proveedores configurados (antes solo se usaba cuando NO había ninguno:
+// bastaba que todos los gratuitos se saturaran para que ninguna generación —
+// p. ej. el plan AT-F8— saliera).
 const PRESUPUESTO_CADENA_MS = 55_000
 const INTENTO_MINIMO_MS = 6_000
-const INTENTO_MAXIMO_MS = 45_000
+const INTENTO_MAXIMO_MS = 15_000
+const RESERVA_GATEWAY_MS = 15_000
 
 export async function pedirTexto(sistemaExtra: string, usuario: string, modeloSolicitado?: string): Promise<string> {
   // 1) proveedores personalizados (Configuración): primero el activo y, si
   //    falla (cuota, clave, saturación, caída), se intenta automáticamente con
   //    los respaldos configurados en el orden guardado. Cada intento consume
-  //    del presupuesto común: nunca se excede el límite de la función.
+  //    del presupuesto común dejando la reserva del gateway: nunca se excede
+  //    el límite de la función y el respaldo interno siempre llega a ejecutarse.
   const lista = await proveedoresIAOrdenados()
   const t0 = Date.now()
   let falloPrincipal: { msg: string; nombre: string } | null = null
   const intentados: string[] = []
+  const restanteTotal = () => PRESUPUESTO_CADENA_MS - (Date.now() - t0)
   for (const proveedor of lista) {
-    const restante = PRESUPUESTO_CADENA_MS - (Date.now() - t0)
-    if (restante < INTENTO_MINIMO_MS) break // sin presupuesto para otro intento útil
+    if (restanteTotal() - RESERVA_GATEWAY_MS < INTENTO_MINIMO_MS) break // sin presupuesto para otro intento útil
     try {
-      return await llamarProveedor(proveedor, sistemaExtra, usuario, Math.min(INTENTO_MAXIMO_MS, restante))
+      return await llamarProveedor(proveedor, sistemaExtra, usuario, Math.min(INTENTO_MAXIMO_MS, restanteTotal() - RESERVA_GATEWAY_MS))
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       falloPrincipal ??= { msg, nombre: proveedor.nombre }
       intentados.push(proveedor.nombre)
     }
   }
-  if (lista.length && falloPrincipal !== null) {
+  // 2) gateway interno (variables de entorno / .z-ai-config) como ÚLTIMO
+  //    respaldo, con carrera contra el presupuesto para no llegar al corte
+  //    duro de Vercel sin mensaje.
+  let errorGateway: string | null = null
+  try {
+    return await pedirTextoGateway(sistemaExtra, usuario, modeloSolicitado, Math.max(restanteTotal(), INTENTO_MINIMO_MS))
+  } catch (e) {
+    errorGateway = e instanceof Error ? e.message : String(e)
+  }
+  // 3) todo falló: diagnóstico combinado (proveedores configurados + gateway)
+  const partes: string[] = []
+  if (falloPrincipal !== null) {
     const detalle = intentados.length > 1
       ? ` Se intentaron ${intentados.length} proveedores (${intentados.slice(0, 3).join(', ')}${intentados.length > 3 ? ', …' : ''}).`
       : ''
-    throw new Error(`${mensajeAmigableIA(falloPrincipal.msg, falloPrincipal.nombre)}${detalle}`)
+    partes.push(`${mensajeAmigableIA(falloPrincipal.msg, falloPrincipal.nombre)}${detalle}`)
   }
-  // 2) proveedor por variables de entorno / gateway interno (comportamiento original)
+  if (errorGateway) partes.push(mensajeAmigableIA(errorGateway, 'el respaldo interno'))
+  throw new Error(partes.join(' '))
+}
+
+/** Llamada al gateway interno del entorno (sin proveedores externos). */
+async function pedirTextoGateway(sistemaExtra: string, usuario: string, modeloSolicitado: string | undefined, presupuestoMs: number): Promise<string> {
   const zai = await obtenerCliente()
   // prioridad: modelo elegido en la interfaz (validado) → ZAI_MODELO del servidor.
   // La API pública exige "model"; la interna no lo necesita: si no hay ninguno
@@ -171,7 +197,7 @@ export async function pedirTexto(sistemaExtra: string, usuario: string, modeloSo
   const modelo = idModeloValido(modeloSolicitado) || (process.env.ZAI_MODELO ?? '').trim()
   let completion: { choices?: { message?: { content?: string } }[] }
   try {
-    completion = await zai.chat.completions.create({
+    const llamada = zai.chat.completions.create({
       ...(modelo ? { model: modelo } : {}),
       messages: [
         { role: 'assistant', content: `${SISTEMA_BASE}\n\n${sistemaExtra}` },
@@ -179,18 +205,31 @@ export async function pedirTexto(sistemaExtra: string, usuario: string, modeloSo
       ],
       thinking: { type: 'disabled' },
     })
+    llamada.catch(() => { /* el reloj puede ganar la carrera: evita rechazo no gestionado */ })
+    let cancelarReloj: (() => void) | null = null
+    completion = await Promise.race([
+      llamada,
+      new Promise<never>((_, rechazar) => {
+        const t = setTimeout(() => rechazar(new Error('timeout')), Math.max(presupuestoMs, 1_000))
+        cancelarReloj = () => clearTimeout(t)
+      }),
+    ])
+    cancelarReloj?.()
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
+    if (/timeout|abort|deadline/i.test(msg)) {
+      throw new Error('el respaldo interno tardó demasiado en responder')
+    }
     if (/402|insufficient_credits|billing/i.test(msg)) {
-      throw new Error('El proveedor de IA no tiene créditos disponibles (facturación pendiente). Recargue los créditos del proveedor y vuelva a intentarlo.')
+      throw new Error('el respaldo interno no tiene créditos disponibles (facturación pendiente)')
     }
     if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET/i.test(msg)) {
-      throw new Error(`No se pudo conectar con el servicio de IA (${msg === 'fetch failed' ? 'endpoint no accesible desde este servidor' : msg}). Verifique la variable ZAI_BASE_URL.`)
+      throw new Error(`no se pudo conectar con el respaldo interno (${msg === 'fetch failed' ? 'endpoint no accesible desde este servidor' : msg}); verifique las variables ZAI_BASE_URL y ZAI_API_KEY`)
     }
     throw e
   }
   const contenido = completion.choices?.[0]?.message?.content ?? ''
-  if (!contenido.trim()) throw new Error('Respuesta vacía del modelo')
+  if (!contenido.trim()) throw new Error('el respaldo interno devolvió una respuesta vacía')
   return quitarCercas(contenido)
 }
 

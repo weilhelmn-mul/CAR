@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "db:push": "prisma db push --accept-data-loss",
     "db:generate": "prisma generate",
+    "db:generate:local": "prisma generate --schema prisma/schema.sqlite.prisma",
     "db:migrate": "prisma migrate dev",
     "db:reset": "prisma migrate reset"
   },
