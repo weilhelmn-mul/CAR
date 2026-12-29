@@ -84,11 +84,14 @@ export default function FormatoAnexos() {
               {' '}(I: ENE-MAR, II: ABR-JUN, III: JUL-SEP, IV: OCT-DIC).
             </li>
             <li>
-              <span className="font-bold">Anexo 03 · Medallas en eventos nacionales e internacionales</span> — una fila por
-              medalla (puesto 1 = oro, 2 = plata, 3 = bronce) con el evento, la sede, la prueba y el mes. Con año completo
-              marca los 12 meses; con un trimestre elegido <span className="font-bold">solo incluye las medallas obtenidas
-              en esos meses</span>. Suman solo los deportistas activos o los que el administrador considere (mismo criterio
-              que «Medallas del periodo» del módulo ANÁLISIS).
+              <span className="font-bold">Anexo 03 · Medallas en eventos nacionales e internacionales</span> — lista
+              <span className="font-bold"> todos los deportistas considerados</span> con secciones por CAR (Arequipa,
+              Cusco, Junín, Loreto, VIDENA, como la plantilla oficial). Quienes ganaron medallas llevan una fila por
+              medalla (puesto 1 = oro, 2 = plata, 3 = bronce) con el evento, la sede, la prueba y el mes; el resto aparece
+              con su nombre y disciplina. Con año completo marca los 12 meses; con un trimestre elegido
+              <span className="font-bold"> solo incluye las medallas obtenidas en esos meses</span>. Suman solo los
+              deportistas activos o los que el administrador considere (mismo criterio que «Medallas del periodo» del
+              módulo ANÁLISIS).
             </li>
             <li>
               <span className="font-bold">Anexo 04 · Nómina de deportistas del programa CAR</span> — apellidos, nombres, DNI,
