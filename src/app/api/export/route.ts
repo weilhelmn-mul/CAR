@@ -109,10 +109,16 @@ export async function GET(req: NextRequest) {
       } : {}, refMes, await firmasF9(['JUT'], 'F9'))
       nombre = `FORMATO AT-F9 - ${nombreMes(refMes)} ${anioDe(refMes)}.xlsx`
     } else if (tipo === 'anexos') {
-      // Anexos Estadísticos CAR (F2.10 + anexo3 + anexo4): documento anual.
+      // Anexos Estadísticos CAR (F2.10 + anexo3 + anexo4): año completo o un trimestre.
       const anioA = Number(searchParams.get('anio')) || new Date().getUTCFullYear()
       if (!Number.isInteger(anioA) || anioA < 2000 || anioA > 2100) {
         return Response.json({ error: 'Año no válido' }, { status: 400 })
+      }
+      // trimestre: ausente, vacío o 0 = año completo; 1..4 = solo ese trimestre
+      const trimParam = searchParams.get('trimestre')
+      const trimestre = trimParam === null || trimParam.trim() === '' || trimParam === '0' ? 0 : Number(trimParam)
+      if (!Number.isInteger(trimestre) || trimestre < 0 || trimestre > 4) {
+        return Response.json({ error: 'Trimestre no válido' }, { status: 400 })
       }
       // criterio de medallas del anexo 3: por defecto solo activos;
       // con idsMedallas el administrador decide qué deportistas considerar
@@ -120,8 +126,9 @@ export async function GET(req: NextRequest) {
       const idsMA = idsParamA === null
         ? undefined
         : idsParamA.split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0).slice(0, 300)
-      const desdeA = new Date(Date.UTC(anioA, 0, 1))
-      const hastaA = new Date(Date.UTC(anioA + 1, 0, 1))
+      // rango de fechas del periodo elegido (año completo o trimestre)
+      const desdeA = new Date(Date.UTC(anioA, trimestre ? 3 * (trimestre - 1) : 0, 1))
+      const hastaA = new Date(Date.UTC(anioA, trimestre ? 3 * trimestre : 12, 1))
       const [depsA, resA] = await Promise.all([
         db.deportista.findMany({ orderBy: [{ apellidoPaterno: 'asc' }, { apellidoMaterno: 'asc' }, { nombres: 'asc' }] }),
         db.resultado.findMany({
@@ -135,8 +142,10 @@ export async function GET(req: NextRequest) {
         deportistaId: r.deportistaId, fecha: r.fecha, competencia: r.competencia, prueba: r.prueba,
         sede: r.sede, puesto: r.puesto, nivel: r.nivel, dep: r.deportista as unknown as DeportistaAnexo,
       }))
-      xlsx = await exportAnexos(anioA, datosDepA, datosResA, idsMA)
-      nombre = `ANEXOS ESTADISTICOS CAR - ${anioA}.xlsx`
+      xlsx = await exportAnexos(anioA, datosDepA, datosResA, idsMA, trimestre)
+      nombre = trimestre
+        ? `ANEXOS ESTADISTICOS CAR - ${['I', 'II', 'III', 'IV'][trimestre - 1]} TRIMESTRE ${anioA}.xlsx`
+        : `ANEXOS ESTADISTICOS CAR - ${anioA}.xlsx`
     } else if (tipo === 'analisis') {
       const tipoP = (searchParams.get('tipoPeriodo') ?? 'MENSUAL') as TipoPeriodo
       // deportistas que el administrador considera para las medallas del periodo
