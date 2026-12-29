@@ -70,7 +70,7 @@ function quitarCercas(texto: string): string {
 /** Traduce errores técnicos a mensajes útiles en español. */
 export function mensajeAmigableIA(msg: string, proveedor: string): string {
   if (/402|insufficient.?credit|billing|credit.?balance|crédito/i.test(msg)) {
-    return `El proveedor de IA «${proveedor}» no tiene créditos disponibles (facturación pendiente). Recargue los créditos del proveedor o cambie a un proveedor gratuito en Configuración.`
+    return `El proveedor de IA «${proveedor}» no tiene créditos disponibles (facturación pendiente). Recargue sus créditos, o añada en Configuración → Proveedores de IA una clave con generación rápida (DeepSeek de pago, o las claves gratuitas de Groq / Cerebras que responden mucho más rápido que OpenRouter gratuito).`
   }
   if (/401|403|invalid.*(api)?key|unauthorized|authentication|no auth|api.?key not valid|API_KEY_INVALID/i.test(msg)) {
     return `La API key fue rechazada por «${proveedor}». Verifíquela (o renuévela) en Configuración → Proveedores de IA.`
@@ -227,7 +227,7 @@ async function pedirTextoGateway(sistemaExtra: string, usuario: string, modeloSo
       throw new Error('el respaldo interno tardó demasiado en responder')
     }
     if (/402|insufficient_credits|billing/i.test(msg)) {
-      throw new Error('el respaldo interno no tiene créditos disponibles (facturación pendiente)')
+      throw new Error('el respaldo interno no tiene créditos disponibles (facturación pendiente): recárguelos o añada una clave rápida (DeepSeek / Groq / Cerebras) en Configuración → Proveedores de IA')
     }
     if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET/i.test(msg)) {
       throw new Error(`no se pudo conectar con el respaldo interno (${msg === 'fetch failed' ? 'endpoint no accesible desde este servidor' : msg}); verifique las variables ZAI_BASE_URL y ZAI_API_KEY`)
