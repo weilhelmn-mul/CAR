@@ -8,6 +8,7 @@ import FormatoF3 from './formato-f3'
 import FormatoF1 from './formato-f1'
 import FormatoF8 from './formato-f8'
 import FormatoF9 from './formato-f9'
+import FormatoAnexos from './formato-anexos'
 
 export default function Formatos() {
   return (
@@ -19,6 +20,7 @@ export default function Formatos() {
         <TabsTrigger value="f1" className="data-[state=active]:bg-red-800 data-[state=active]:text-white">AT-F1 · Consolidado</TabsTrigger>
         <TabsTrigger value="f8" className="data-[state=active]:bg-red-800 data-[state=active]:text-white">AT-F8 · Plan JUT</TabsTrigger>
         <TabsTrigger value="f9" className="data-[state=active]:bg-red-800 data-[state=active]:text-white">AT-F9 · Evaluación</TabsTrigger>
+        <TabsTrigger value="anexos" className="data-[state=active]:bg-red-800 data-[state=active]:text-white">Anexos Estadísticos</TabsTrigger>
       </TabsList>
       <TabsContent value="alimentacion"><FormatoAlimentacion /></TabsContent>
       <TabsContent value="seguro"><FormatoSeguro /></TabsContent>
@@ -26,6 +28,7 @@ export default function Formatos() {
       <TabsContent value="f1"><FormatoF1 /></TabsContent>
       <TabsContent value="f8"><FormatoF8 /></TabsContent>
       <TabsContent value="f9"><FormatoF9 /></TabsContent>
+      <TabsContent value="anexos"><FormatoAnexos /></TabsContent>
     </Tabs>
   )
 }

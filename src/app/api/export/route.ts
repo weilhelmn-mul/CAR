@@ -5,6 +5,7 @@ import {
   exportSeguro, exportAlimentacion, exportF3, exportF1, exportF8, exportF9,
   exportAnalisis, exportFicha, exportRendimiento, exportTrayectoria, type DatosF1, type FichaData,
 } from '@/lib/excel'
+import { exportAnexos, type DeportistaAnexo, type ResultadoAnexo } from '@/lib/anexos-estadisticos'
 import { armarConsolidadoF1 } from '@/lib/f1-consolidado'
 import { xlsxAPdf } from '@/lib/pdf'
 import { calcularEstadisticas } from '@/lib/analisis'
@@ -107,6 +108,35 @@ export async function GET(req: NextRequest) {
         otrosInteres: rec.otrosInteres, calificacion: rec.calificacion,
       } : {}, refMes, await firmasF9(['JUT'], 'F9'))
       nombre = `FORMATO AT-F9 - ${nombreMes(refMes)} ${anioDe(refMes)}.xlsx`
+    } else if (tipo === 'anexos') {
+      // Anexos Estadísticos CAR (F2.10 + anexo3 + anexo4): documento anual.
+      const anioA = Number(searchParams.get('anio')) || new Date().getUTCFullYear()
+      if (!Number.isInteger(anioA) || anioA < 2000 || anioA > 2100) {
+        return Response.json({ error: 'Año no válido' }, { status: 400 })
+      }
+      // criterio de medallas del anexo 3: por defecto solo activos;
+      // con idsMedallas el administrador decide qué deportistas considerar
+      const idsParamA = searchParams.get('idsMedallas')
+      const idsMA = idsParamA === null
+        ? undefined
+        : idsParamA.split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0).slice(0, 300)
+      const desdeA = new Date(Date.UTC(anioA, 0, 1))
+      const hastaA = new Date(Date.UTC(anioA + 1, 0, 1))
+      const [depsA, resA] = await Promise.all([
+        db.deportista.findMany({ orderBy: [{ apellidoPaterno: 'asc' }, { apellidoMaterno: 'asc' }, { nombres: 'asc' }] }),
+        db.resultado.findMany({
+          where: { fecha: { gte: desdeA, lt: hastaA } },
+          include: { deportista: true },
+          orderBy: { fecha: 'asc' },
+        }),
+      ])
+      const datosDepA = depsA as unknown as DeportistaAnexo[]
+      const datosResA: ResultadoAnexo[] = resA.map((r) => ({
+        deportistaId: r.deportistaId, fecha: r.fecha, competencia: r.competencia, prueba: r.prueba,
+        sede: r.sede, puesto: r.puesto, nivel: r.nivel, dep: r.deportista as unknown as DeportistaAnexo,
+      }))
+      xlsx = await exportAnexos(anioA, datosDepA, datosResA, idsMA)
+      nombre = `ANEXOS ESTADISTICOS CAR - ${anioA}.xlsx`
     } else if (tipo === 'analisis') {
       const tipoP = (searchParams.get('tipoPeriodo') ?? 'MENSUAL') as TipoPeriodo
       // deportistas que el administrador considera para las medallas del periodo
