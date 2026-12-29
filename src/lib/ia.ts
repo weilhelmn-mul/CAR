@@ -143,6 +143,11 @@ export async function llamarProveedor(p: ProveedorIA, sistemaExtra: string, usua
 // p. ej. el plan AT-F8— saliera).
 const PRESUPUESTO_CADENA_MS = 55_000
 const INTENTO_MINIMO_MS = 6_000
+// El proveedor ACTIVO (primero de la cadena) suele ser el más sano: recibe una
+// franja mayor porque una generación real (plan AT-F8, informes) emite cientos
+// de tokens y los modelos gratuitos son lentos; los RESPALDOS reciben intentos
+// cortos para que todos lleguen a probarse dentro del presupuesto.
+const INTENTO_PRINCIPAL_MS = 35_000
 const INTENTO_MAXIMO_MS = 15_000
 const RESERVA_GATEWAY_MS = 15_000
 
@@ -159,8 +164,9 @@ export async function pedirTexto(sistemaExtra: string, usuario: string, modeloSo
   const restanteTotal = () => PRESUPUESTO_CADENA_MS - (Date.now() - t0)
   for (const proveedor of lista) {
     if (restanteTotal() - RESERVA_GATEWAY_MS < INTENTO_MINIMO_MS) break // sin presupuesto para otro intento útil
+    const capoIntento = intentados.length === 0 ? INTENTO_PRINCIPAL_MS : INTENTO_MAXIMO_MS
     try {
-      return await llamarProveedor(proveedor, sistemaExtra, usuario, Math.min(INTENTO_MAXIMO_MS, restanteTotal() - RESERVA_GATEWAY_MS))
+      return await llamarProveedor(proveedor, sistemaExtra, usuario, Math.min(capoIntento, restanteTotal() - RESERVA_GATEWAY_MS))
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e)
       falloPrincipal ??= { msg, nombre: proveedor.nombre }
@@ -391,7 +397,11 @@ export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): {
   if (tipo === 'f8') {
     return {
       sistema: 'Elaboras el PLAN DE TRABAJO MENSUAL del Jefe de Unidad Técnica (FORMATO AT-F8) del CAR Cusco.',
-      usuario: `Datos: ${JSON.stringify(datos, null, 1)}${bloqueContenidoFormulario(datos)}\n\nGenera el plan mensual de trabajo técnico. Devuelve JSON válido (sin markdown): {"actividades": [{"actividad": "...", "fecha": "DD/MM/AAAA", "hora": "HH:MM", "lugar": "...", "observaciones": "..."}]}. Cada actividad debe estar relacionada con las pruebas, categorías y competencias reales de los deportistas del centro (evaluaciones y controles de sus pruebas, revisión de planes de entrenamiento, controles de topes, reuniones técnicas, capacitación, visitas técnicas, evaluación final), usando fechas dentro del mes indicado y lugares del CAR Cusco. Si el formulario ya tiene actividades escritas, genera actividades COMPLEMENTARIAS que no las dupliquen (el sistema conservará las escritas y añadirá estas).`,
+      // JSON compacto y cantidad limitada de actividades: la generación corre en
+      // Vercel (máx. 60 s) y los modelos gratuitos emiten ~15-30 tokens/s; con
+      // lista completa sin límite la respuesta no alcanzaba a terminarse y
+      // expiraba antes de escribir el AT-F8.
+      usuario: `Datos: ${JSON.stringify(datos)}${bloqueContenidoFormulario(datos)}\n\nGenera el plan mensual de trabajo técnico: entre 8 y 10 actividades en total (MÁXIMO 10). Devuelve JSON válido (sin markdown): {"actividades": [{"actividad": "...", "fecha": "DD/MM/AAAA", "hora": "HH:MM", "lugar": "...", "observaciones": "..."}]}. Cada actividad debe estar relacionada con las pruebas, categorías y competencias reales de los deportistas del centro (evaluaciones y controles de sus pruebas, revisión de planes de entrenamiento, controles de topes, reuniones técnicas, capacitación, visitas técnicas, evaluación final), usando fechas dentro del mes indicado y lugares del CAR Cusco. Cada "observaciones" es UNA frase corta (máximo 160 caracteres). Si el formulario ya tiene actividades escritas, genera actividades COMPLEMENTARIAS que no las dupliquen (el sistema conservará las escritas y añadirá estas).`,
       json: true,
     }
   }

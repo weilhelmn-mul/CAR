@@ -47,8 +47,10 @@ export default function FormatoF8() {
       const generadas = (r.json.actividades ?? []).filter((a) => a.actividad && !escritas.some((e) => clave(e.actividad) === clave(a.actividad)))
       setActs([...escritas, ...generadas])
       toast({ title: escritas.length ? `Plan generado: ${generadas.length} actividades añadidas (se conservaron ${escritas.length} escritas)` : `Plan generado: ${generadas.length} actividades` })
-    } catch (e) { toast({ title: 'IA no disponible', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }
-    finally { setIaCargando(false) }
+    } catch (e) {
+      const detalle = e instanceof Error ? e.message : 'Error'
+      toast({ title: 'IA no disponible', description: `${detalle} Mientras tanto puede crear el plan manualmente: añada actividades con el botón «Añadir actividad» y guarde.`, variant: 'destructive' })
+    } finally { setIaCargando(false) }
   }
 
   const setAct = (i: number, k: keyof Act, v: string) => setActs((a) => a.map((x, j) => j === i ? { ...x, [k]: v } : x))
