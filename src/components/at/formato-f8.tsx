@@ -1,12 +1,13 @@
 'use client'
 
-// FORMATO AT-F8 — plan de trabajo mensual del JUT (con generación IA)
+// FORMATO AT-F8 — plan de trabajo mensual del JUT (borrador por reglas + generación IA opcional)
 import { useEffect, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { Save, Plus, Trash2 } from 'lucide-react'
+import { Save, Plus, Trash2, ClipboardList, Loader2 } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
 import { api, cuerpoIA, SelectorMes, BotonesExportar, BotonIA, etiquetaMes, TituloSeccion } from './ui-at'
+import { borradorPlanF8, type DatosF8 } from '@/lib/plan-f8'
 
 type Act = { actividad: string; fecha: string; hora: string; lugar: string; observaciones: string }
 
@@ -16,6 +17,7 @@ export default function FormatoF8() {
   const [acts, setActs] = useState<Act[]>([])
   const [cargando, setCargando] = useState(false)
   const [iaCargando, setIaCargando] = useState(false)
+  const [borradorCargando, setBorradorCargando] = useState(false)
 
   const cargar = async () => {
     setCargando(true)
@@ -53,6 +55,23 @@ export default function FormatoF8() {
     } finally { setIaCargando(false) }
   }
 
+  // Borrador por REGLAS (sin IA): arma el plan con los datos reales del mes
+  // (deportistas activos, competencias registradas, vencimientos de continuidad
+  // y aval). Siempre disponible: no depende de ningún proveedor de IA.
+  const generarBorrador = async () => {
+    setBorradorCargando(true)
+    try {
+      const datos = await api<DatosF8>(`/api/formatos?f=f8-datos&periodo=${mes}`)
+      const borrador = borradorPlanF8(mes, datos)
+      const escritas = acts.filter((a) => a.actividad.trim() !== '')
+      const clave = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ')
+      const nuevas = borrador.filter((a) => !escritas.some((e) => clave(e.actividad) === clave(a.actividad)))
+      setActs([...escritas, ...nuevas])
+      toast({ title: `Borrador listo: ${nuevas.length} actividades generadas con los datos del mes${escritas.length ? ` (se conservaron ${escritas.length} escritas)` : ''}. Revise fechas, horas y lugares y guarde.` })
+    } catch (e) { toast({ title: 'No se pudo generar el borrador', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }
+    finally { setBorradorCargando(false) }
+  }
+
   const setAct = (i: number, k: keyof Act, v: string) => setActs((a) => a.map((x, j) => j === i ? { ...x, [k]: v } : x))
 
   return (
@@ -61,6 +80,9 @@ export default function FormatoF8() {
         <SelectorMes valor={mes} onChange={setMes} />
         <span className="text-sm font-medium text-slate-600">PLAN DE TRABAJO MENSUAL DEL JUT · {etiquetaMes(mes)}</span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" className="border-red-800 text-red-900 hover:bg-red-50" disabled={borradorCargando || cargando} onClick={generarBorrador} title="Arma el plan con los datos reales del mes, sin usar IA">
+            {borradorCargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <ClipboardList className="h-4 w-4" />} Borrador sin IA
+          </Button>
           <BotonIA onClick={generar} cargando={iaCargando} />
           <Button size="sm" className="bg-red-800 hover:bg-red-900" onClick={guardar}><Save className="h-4 w-4" /> Guardar</Button>
           <BotonesExportar params={{ tipo: 'f8', periodo: mes }} nombreBase={`FORMATO AT-F8 - ${etiquetaMes(mes)}`} />
@@ -89,7 +111,7 @@ export default function FormatoF8() {
               {['N°', 'ACTIVIDAD / TAREA', 'FECHA', 'HORA', 'LUGAR', 'OBSERVACIONES', ''].map((h) => <th key={h} className="border p-1 text-red-900">{h}</th>)}
             </tr></thead>
             <tbody>
-              {acts.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-slate-500">Sin actividades. Genere el plan con IA o añada manualmente.</td></tr>}
+              {acts.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-slate-500">Sin actividades. Genere el borrador con los datos del mes (sin IA), use la IA o añada manualmente.</td></tr>}
               {acts.map((a, i) => (
                 <tr key={i}>
                   <td className="border p-1 text-center font-bold">{i + 1}</td>

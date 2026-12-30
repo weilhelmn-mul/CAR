@@ -2,8 +2,18 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { respuestaErrorDB } from '@/lib/errores-db'
 import { armarConsolidadoF1 } from '@/lib/f1-consolidado'
+import { rangoPeriodo, nombreCompleto } from '@/lib/periodos'
 
 // ============ FORMATOS F1 / F8 / F9 ============
+
+/** fecha a DD/MM/AAAA (acepta Date o cadena ISO) sin romperse */
+function fechaDma(d: unknown): string | null {
+  const dt = d instanceof Date ? d : new Date(String(d ?? ''))
+  if (isNaN(dt.getTime())) return null
+  const dia = String(dt.getUTCDate()).padStart(2, '0')
+  const mes = String(dt.getUTCMonth() + 1).padStart(2, '0')
+  return `${dia}/${mes}/${dt.getUTCFullYear()}`
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -22,6 +32,25 @@ async function leerFormatos(req: NextRequest): Promise<NextResponse> {
   if (f === 'f8') {
     const rec = await db.formatoF8.findUnique({ where: { periodo } })
     return NextResponse.json(rec ?? { periodo, federacion: 'FEDERACIÓN DEPORTIVA PERUANA DE ATLETISMO', jefe: '', actividades: [] })
+  }
+
+  // Datos reales del mes para el BORRADOR del plan AT-F8 generado por reglas
+  // (sin IA): mismos insumos que recibe el prompt de la IA, pero en JSON para
+  // que la pantalla arme el plan aunque ningún proveedor de IA esté disponible.
+  if (f === 'f8-datos') {
+    const deps = await db.deportista.findMany({ where: { activo: true, retirado: false } })
+    const r = rangoPeriodo('MENSUAL', periodo)
+    const resultadosMes = await db.resultado.findMany({ where: { fecha: { gte: r.desde, lt: r.hasta } }, orderBy: { fecha: 'asc' } })
+    return NextResponse.json({
+      deportistas: deps.map((d) => ({
+        id: d.id, nombre: nombreCompleto(d), sexo: d.sexo, categoria: d.categoria,
+        deporte: d.deporte, prueba: d.prueba ?? '', entrenador: d.entrenador ?? '',
+        continuidad: fechaDma(d.fechaVencimientoContinuidad), aval: fechaDma(d.fechaCaducidadAval),
+      })),
+      competencias: resultadosMes.map((x) => ({
+        fecha: fechaDma(x.fecha), competencia: x.competencia, prueba: x.prueba, sede: x.sede ?? '',
+      })),
+    })
   }
 
   if (f === 'f9') {
