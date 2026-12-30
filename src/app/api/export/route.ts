@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server'
+import JSZip from 'jszip'
 import { db } from '@/lib/db'
 import { respuestaErrorDB } from '@/lib/errores-db'
 import {
@@ -18,8 +19,11 @@ const firmaIncluye = (f: FirmaReg, formato: string) => !f.formatos ? true : f.fo
 
 // Resuelve qué firma se incrusta en cada zona de firma de un formato:
 // 1) la ranura oficial del rol (si está activa y tiene ese formato marcado), 2) una firma adicional asignada al formato.
-async function resolverFirmas() {
-  const firmas: FirmaReg[] = await db.firma.findMany({ where: { activo: true } })
+type FirmaRegL = FirmaReg[]
+async function cargarFirmas(): Promise<FirmaRegL> {
+  return db.firma.findMany({ where: { activo: true } })
+}
+function crearResolutor(firmas: FirmaRegL) {
   const usadas = new Set<number>()
   return async (roles: string[], formato: string): Promise<string | null> => {
     for (const clave of roles) {
@@ -31,11 +35,14 @@ async function resolverFirmas() {
     return null
   }
 }
+async function resolverFirmas() {
+  return crearResolutor(await cargarFirmas())
+}
 
 function respuesta(buf: Buffer, tipo: string, nombre: string) {
   return new Response(new Uint8Array(buf), {
     headers: {
-      'Content-Type': tipo === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Type': tipo === 'pdf' ? 'application/pdf' : tipo === 'zip' ? 'application/zip' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="archivo.${tipo}"; filename*=UTF-8''${encodeURIComponent(nombre)}`,
       'Cache-Control': 'no-store',
     },
@@ -44,6 +51,19 @@ function respuesta(buf: Buffer, tipo: string, nombre: string) {
 
 function nombreMes(ref: string) { return MESES_ES[parseInt(ref.split('-')[1]) - 1] }
 function anioDe(ref: string) { return ref.split('-')[0] }
+
+type RegistroF3 = {
+  horario: unknown; objetivos: string | null; asistencia: number | null; cumplimiento: number | null
+  testControles: string | null; detallePreparacion: string | null; competencias: string | null
+  cumplimientoObjetivos: string | null; evaluacionGeneral: string | null; observaciones: string | null
+}
+const datosF3De = (f3: RegistroF3 | null | undefined) => ({
+  objetivos: f3?.objetivos ?? '', horario: (f3?.horario as typeof HORARIO_DEFAULT) ?? HORARIO_DEFAULT,
+  asistencia: f3?.asistencia ?? null, cumplimiento: f3?.cumplimiento ?? null,
+  testControles: f3?.testControles ?? '', detallePreparacion: f3?.detallePreparacion ?? '',
+  competencias: f3?.competencias ?? '', cumplimientoObjetivos: f3?.cumplimientoObjetivos ?? '',
+  evaluacionGeneral: f3?.evaluacionGeneral ?? '', observaciones: f3?.observaciones ?? '',
+})
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
@@ -73,17 +93,42 @@ export async function GET(req: NextRequest) {
       const firmasF3 = await resolverFirmas()
       xlsx = await exportF3(
         dep as unknown as { [k: string]: unknown },
-        {
-          objetivos: f3?.objetivos ?? '', horario: (f3?.horario as typeof HORARIO_DEFAULT) ?? HORARIO_DEFAULT,
-          asistencia: f3?.asistencia ?? null, cumplimiento: f3?.cumplimiento ?? null,
-          testControles: f3?.testControles ?? '', detallePreparacion: f3?.detallePreparacion ?? '',
-          competencias: f3?.competencias ?? '', cumplimientoObjetivos: f3?.cumplimientoObjetivos ?? '',
-          evaluacionGeneral: f3?.evaluacionGeneral ?? '', observaciones: f3?.observaciones ?? '',
-        },
+        datosF3De(f3),
         refMes,
         await firmasF3(['ENTRENADOR', 'JUT'], 'F3'),
       )
       nombre = `FORMATO AT-F3 - ${nombreCompleto(dep)} - ${nombreMes(refMes)} ${anioDe(refMes)}.xlsx`
+    } else if (tipo === 'f3-lote') {
+      // Lote de AT-F3: un Excel oficial por cada deportista elegido, empaquetados en un ZIP.
+      // El usuario elige a quiénes incluir (depIds=1,5,23) — máximo 100 por descarga.
+      const idsLote = (searchParams.get('depIds') ?? '')
+        .split(',').map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0).slice(0, 100)
+      if (!idsLote.length) return Response.json({ error: 'Seleccione al menos un deportista para el lote' }, { status: 400 })
+      const depsL = await db.deportista.findMany({
+        where: { id: { in: idsLote } },
+        orderBy: [{ apellidoPaterno: 'asc' }, { apellidoMaterno: 'asc' }, { nombres: 'asc' }],
+      })
+      if (!depsL.length) return Response.json({ error: 'No se encontraron los deportistas seleccionados' }, { status: 404 })
+      const [firmasL, registrosL] = await Promise.all([
+        cargarFirmas(),
+        db.formatoF3.findMany({ where: { periodo: refMes, deportistaId: { in: idsLote } } }),
+      ])
+      const porDep = new Map(registrosL.map((r) => [r.deportistaId, r]))
+      const zip = new JSZip()
+      for (const dep of depsL) {
+        const resolutor = crearResolutor(firmasL) // resolutor fresco: cada informe lleva su propia pareja de firmas
+        const xlsDep = await exportF3(
+          dep as unknown as { [k: string]: unknown },
+          datosF3De(porDep.get(dep.id)),
+          refMes,
+          await resolutor(['ENTRENADOR', 'JUT'], 'F3'),
+        )
+        const nombreArchivo = `FORMATO AT-F3 - ${nombreCompleto(dep)} - ${nombreMes(refMes)} ${anioDe(refMes)}.xlsx`
+          .replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()
+        zip.file(nombreArchivo, xlsDep)
+      }
+      const zipBuf = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' })
+      return respuesta(zipBuf, 'zip', `AT-F3 LOTE - ${nombreMes(refMes)} ${anioDe(refMes)} (${depsL.length} deportistas).zip`)
     } else if (tipo === 'f1') {
       const datos = await armarF1(refMes)
       const firmasF1 = await resolverFirmas()

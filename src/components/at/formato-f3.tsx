@@ -1,12 +1,12 @@
 'use client'
 
-// FORMATO AT-F3 — informe técnico mensual por deportista (con IA)
+// FORMATO AT-F3 — informe técnico mensual por deportista (con IA) + generación en lote (ZIP)
 import { useEffect, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { Save } from 'lucide-react'
+import { Save, FolderDown, Loader2 } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
-import { api, cuerpoIA, useDeportistas, SelectorMes, BotonesExportar, AreaIA, etiquetaMes, nombreCompletoUI, TituloSeccion } from './ui-at'
+import { api, cuerpoIA, useDeportistas, SelectorMes, BotonesExportar, AreaIA, descargar, etiquetaMes, nombreCompletoUI, TituloSeccion } from './ui-at'
 import { DIAS_SEM, HORARIO_DEFAULT } from '@/lib/periodos'
 
 type DatosF3 = {
@@ -27,6 +27,16 @@ export default function FormatoF3() {
   const [datos, setDatos] = useState<DatosF3>(vacio)
   const [cargando, setCargando] = useState(false)
   const [iaCargando, setIaCargando] = useState<string | null>(null)
+  // generación en lote: deportistas elegidos para el ZIP de Excel
+  const [lote, setLote] = useState<Set<number>>(new Set())
+  const [loteCargando, setLoteCargando] = useState(false)
+  const activos = lista.filter((d) => d.activo && !d.retirado)
+
+  useEffect(() => {
+    // al cargar el padrón, preselecciona a los deportistas activos
+    if (!lista.length) return
+    setLote((prev) => (prev.size ? prev : new Set(activos.map((d) => d.id))))
+  }, [lista])
 
   useEffect(() => {
     if (!depId) return
@@ -43,6 +53,29 @@ export default function FormatoF3() {
       await api('/api/formatos/f3', { method: 'POST', body: JSON.stringify({ deportistaId: depId, periodo: mes, ...datos }) })
       toast({ title: 'Informe AT-F3 guardado' })
     } catch (e) { toast({ title: 'Error', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' }) }
+  }
+
+  // ZIP con el AT-F3 (Excel oficial) de cada deportista seleccionado
+  const generarLote = async () => {
+    if (!lote.size) return
+    setLoteCargando(true)
+    try {
+      const qs = new URLSearchParams({ tipo: 'f3-lote', periodo: mes, formato: 'xlsx', depIds: Array.from(lote).join(',') })
+      await descargar(`/api/export?${qs}`, `AT-F3 LOTE - ${etiquetaMes(mes)} (${lote.size} deportistas).zip`)
+      toast({ title: `ZIP generado`, description: `${lote.size} informes AT-F3 de ${etiquetaMes(mes)} en un solo archivo` })
+    } catch (e) {
+      toast({ title: 'Error al generar el lote', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' })
+    } finally {
+      setLoteCargando(false)
+    }
+  }
+
+  const alternarLote = (id: number, marca: boolean) => {
+    setLote((prev) => {
+      const s = new Set(prev)
+      if (marca) s.add(id); else s.delete(id)
+      return s
+    })
   }
 
   const generar = async (campo: CampoIA) => {
@@ -81,6 +114,43 @@ export default function FormatoF3() {
           <BotonesExportar params={{ tipo: 'f3', depId: String(depId ?? ''), periodo: mes }} nombreBase={`FORMATO AT-F3 - ${dep ? nombreCompletoUI(dep) : ''} - ${etiquetaMes(mes)}`} />
         </div>
       </div>
+
+      {/* Generación en lote: ZIP de Excel con un AT-F3 por deportista */}
+      <details className="rounded-xl border bg-white shadow-sm" open>
+        <summary className="cursor-pointer select-none px-4 py-2.5 text-sm font-bold uppercase tracking-wide text-red-900">
+          Generación en lote — Excel AT-F3 de todos o de varios deportistas (ZIP)
+        </summary>
+        <div className="space-y-3 border-t px-4 py-3">
+          <p className="text-xs text-slate-500">
+            Genera un archivo Excel oficial por cada deportista elegido del mes <b>{etiquetaMes(mes)}</b> y los descarga juntos en un ZIP.
+            Quienes aún no tienen informe guardado salen con el encabezado lleno (nombre, deporte, mes) y las secciones en blanco, listas para llenar a mano.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" className="border-red-800 text-red-900 hover:bg-red-50" onClick={() => setLote(new Set(lista.map((d) => d.id)))}>Todos ({lista.length})</Button>
+            <Button size="sm" variant="outline" className="border-red-800 text-red-900 hover:bg-red-50" onClick={() => setLote(new Set(activos.map((d) => d.id)))}>Solo activos ({activos.length})</Button>
+            <Button size="sm" variant="outline" className="border-red-800 text-red-900 hover:bg-red-50" onClick={() => setLote(new Set())}>Ninguno</Button>
+            <Button size="sm" className="ml-auto bg-red-800 hover:bg-red-900" disabled={!lote.size || loteCargando || cargando} onClick={generarLote}>
+              {loteCargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderDown className="h-4 w-4" />}
+              Descargar ZIP ({lote.size} {lote.size === 1 ? 'deportista' : 'deportistas'})
+            </Button>
+          </div>
+          {lista.length ? (
+            <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+              {lista.map((d) => (
+                <label key={d.id} className="flex min-w-0 items-center gap-2 rounded-md border px-2 py-1.5 text-xs hover:bg-red-50" title={`${nombreCompletoUI(d)} · ${d.deporte}`}>
+                  <input type="checkbox" className="h-3.5 w-3.5 shrink-0 accent-red-800" checked={lote.has(d.id)} onChange={(e) => alternarLote(d.id, e.target.checked)} />
+                  <span className="truncate">
+                    {nombreCompletoUI(d)}
+                    <span className="text-slate-400"> · {d.categoria}{!d.activo ? ' · inactivo' : ''}{d.retirado ? ' · retirado' : ''}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-400">Cargando padrón de deportistas…</p>
+          )}
+        </div>
+      </details>
 
       {!depId ? (
         <div className="rounded-xl border border-dashed bg-white p-10 text-center text-sm text-slate-500">

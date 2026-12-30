@@ -65,10 +65,11 @@ function dirDe(ws: ExcelJS.Worksheet, fila: number, col: number): string {
   return `${ws.getColumn(col).letter}${fila}`
 }
 
-/** Ajuste de impresión para que el PDF no recorte el borde derecho (no altera el diseño) */
-function prepararImpresion(ws: ExcelJS.Worksheet, horizontal = false) {
+/** Ajuste de impresión para que el PDF no recorte el borde derecho (no altera el diseño).
+ *  unaPagina=true (fitToHeight 1): el formato completo sale en UNA sola página de PDF. */
+function prepararImpresion(ws: ExcelJS.Worksheet, horizontal = false, unaPagina = false) {
   ws.pageSetup = {
-    orientation: horizontal ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0,
+    orientation: horizontal ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: unaPagina ? 1 : 0,
     paperSize: 9, horizontalCentered: true,
     margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 },
   }
@@ -139,7 +140,7 @@ export async function exportAlimentacion(
   const q = infoQuincena(periodo)
   const ws = wb.getWorksheet('ALIMENTACION NOVIEMBRE') ?? wb.worksheets[0]
   ws.name = `ALIMENTACION ${MESES_ES[q.mes - 1]}`
-  prepararImpresion(ws, true)
+  prepararImpresion(ws, true, true)
   p(ws, 'B2', `LISTA DE DEPORTISTAS CAR CUSCO QUE PARA LA PROGRAMACIÓN DEL SERVICIO DE ALIMENTACIÓN ${q.etiqueta}`)
   p(ws, 'H4', q.etiquetaCorta)
   // Nota: la columna G (CUMPLEAÑOS) viene combinada G5:G22 en la plantilla oficial y se mantiene
@@ -170,7 +171,7 @@ export type DatosF3 = {
 export async function exportF3(dep: { [k: string]: unknown }, datos: DatosF3, refMes: string, firmaImagen?: string | null): Promise<Buffer> {
   const wb = await abrir(plantilla('PLANTILLA FORMATO AT-F3.xlsx'))
   const ws = wb.getWorksheet('Hoja1')!
-  prepararImpresion(ws)
+  prepararImpresion(ws, false, true) // formato de una sola página
   const [y, m] = refMes.split('-')
   const hor = datos.horario ?? { manana: ['', '', '', '', '', '', ''], tarde: ['', '', '', '', '', '', ''], noche: ['', '', '', '', '', '', ''] }
   p(ws, 'D8', nombreCompleto(dep as never))
@@ -266,7 +267,7 @@ export type DatosF8 = { federacion: string; jefe: string; actividades: { activid
 export async function exportF8(datos: DatosF8, refMes: string, firmaImagen?: string | null): Promise<Buffer> {
   const wb = await abrir(plantilla('PLANTILLA FORMATO ATF8.xlsx'))
   const ws = wb.getWorksheet('Hoja3')!
-  prepararImpresion(ws)
+  prepararImpresion(ws, false, true) // formato de una sola página
   const [y, m] = refMes.split('-')
   p(ws, 'A7', `FEDERACION: ${datos.federacion || 'FEDERACIÓN DEPORTIVA PERUANA DE ATLETISMO'}`)
   p(ws, 'A8', `NOMBRES Y APELLIDOS: ${datos.jefe ?? ''}`)
@@ -292,7 +293,7 @@ export type DatosF9 = {
 export async function exportF9(datos: DatosF9, refMes: string, firmaImagen?: string | null): Promise<Buffer> {
   const wb = await abrir(plantilla('PLANTILLA FORMATO AT -F9.xlsx'))
   const ws = wb.getWorksheet('Hoja1')!
-  prepararImpresion(ws)
+  prepararImpresion(ws, false, true) // formato de una sola página
   const [y, m] = refMes.split('-')
   p(ws, 'D7', datos.jefe ?? '')
   p(ws, 'H9', MESES_ES[parseInt(m) - 1])

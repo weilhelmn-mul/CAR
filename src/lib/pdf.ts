@@ -229,51 +229,80 @@ export async function renderizarPdf(xlsx: Buffer): Promise<Buffer> {
       }
     }
 
-    // pasada 1: alturas base + crecimiento para texto envuelto
-    const alturasBase: number[] = [0]
-    for (let r = 1; r <= nFilas; r++) alturasBase[r] = ws.getRow(r).height ?? 15
-    const extra = new Map<number, number>()
-    const celdaAlto = (r: Rango) => {
-      let s = 0
-      for (let i = r.r1; i <= r.r2; i++) s += alturasBase[i] + (extra.get(i) ?? 0)
-      return s
-    }
-    for (let r = 1; r <= nF; r++) {
-      for (let c = 1; c <= nC; c++) {
-        if (cubiertas.has(`${r},${c}`)) continue
-        const cell = ws.getRow(r).getCell(c)
-        const t = sanear(textoDeCelda(cell.value))
-        if (!t) continue
-        const rango = anclas.get(`${r},${c}`) ?? { r1: r, c1: c, r2: r, c2: c }
-        const ext = extensiones.get(`${r},${c}`) ?? 0
-        const anchoCelda = Math.max(
-          anchos.slice(rango.c1, Math.min(rango.c2, nC) + 1).reduce((a, b) => a + b, 0)
-          + anchos.slice(Math.min(rango.c2, nC) + 1, Math.min(rango.c2, nC) + 1 + ext).reduce((a, b) => a + b, 0)
-          - 8, 12)
-        const tam = cell.font?.size ?? 11
-        const f = cell.font?.bold ? negrita : normal
-        const lineas = partirLineas(t, anchoCelda, f, tam).length
-        const necesario = lineas * tam * LINEA + 6
-        const disponible = celdaAlto(rango)
-        if (necesario > disponible) {
-          const repartir = (necesario - disponible) / (rango.r2 - rango.r1 + 1)
-          for (let rr = rango.r1; rr <= rango.r2; rr++) extra.set(rr, (extra.get(rr) ?? 0) + repartir)
-        }
-      }
-    }
-    const alturas: number[] = [0]
-    for (let r = 1; r <= nFilas; r++) alturas[r] = alturasBase[r] + (extra.get(r) ?? 0)
-
-    // orientación y escala para caber en la página (respeta la plantilla)
+    // orientación, márgenes y encaje: la hoja define la página (pageSetup) y el
+    // contenido se recorta a su extensión real (hasta la última fila/columna con
+    // contenido); con fitToHeight=1 TODO el contenido cabe en UNA sola página
     const orientacion = ws.pageSetup?.orientation
     const apaisada = orientacion === 'landscape' ? true : orientacion === 'portrait' ? false : anchoTotal > A4.ancho - 2 * MARGEN
     const pagW = apaisada ? A4.alto : A4.ancho
     const pagH = apaisada ? A4.ancho : A4.alto
-    const escala = Math.min(1, (pagW - 2 * MARGEN) / anchoTotal)
+    const mg = ws.pageSetup?.margins
+    const mIzq = (mg?.left ?? MARGEN / 72) * 72
+    const mDer = (mg?.right ?? MARGEN / 72) * 72
+    const mSup = (mg?.top ?? MARGEN / 72) * 72
+    const mInf = (mg?.bottom ?? MARGEN / 72) * 72
+    const anchoUtil = pagW - mIzq - mDer
+    const altoUtil = pagH - mSup - mInf
+    const ajuste = ws.pageSetup as { fitToHeight?: number } | undefined
+    const encajeUnaPagina = ajuste?.fitToHeight === 1
+
+    // alturas con crecimiento para texto envuelto, evaluadas a la escala dada
+    // (el texto envuelve al ancho ya escalado; el alto queda en unidades de fila)
+    const calcularAlturas = (esc: number): number[] => {
+      const base: number[] = [0]
+      for (let r = 1; r <= nFilas; r++) base[r] = ws.getRow(r).height ?? 15
+      const extra = new Map<number, number>()
+      const celdaAlto = (r: Rango) => {
+        let s = 0
+        for (let i = r.r1; i <= r.r2; i++) s += base[i] + (extra.get(i) ?? 0)
+        return s
+      }
+      for (let r = 1; r <= nF; r++) {
+        for (let c = 1; c <= nC; c++) {
+          if (cubiertas.has(`${r},${c}`)) continue
+          const cell = ws.getRow(r).getCell(c)
+          const t = sanear(textoDeCelda(cell.value))
+          if (!t) continue
+          const rango = anclas.get(`${r},${c}`) ?? { r1: r, c1: c, r2: r, c2: c }
+          const ext = extensiones.get(`${r},${c}`) ?? 0
+          const anchoCelda = Math.max(
+            anchos.slice(rango.c1, Math.min(rango.c2, nC) + 1).reduce((a, b) => a + b, 0)
+            + anchos.slice(Math.min(rango.c2, nC) + 1, Math.min(rango.c2, nC) + 1 + ext).reduce((a, b) => a + b, 0)
+            , 12)
+          const tam = cell.font?.size ?? 11
+          const f = cell.font?.bold ? negrita : normal
+          const lineas = partirLineas(t, Math.max(anchoCelda * esc - 8, 10), f, tam * esc).length
+          const necesario = lineas * tam * LINEA + 6 / esc
+          const disponible = celdaAlto(rango)
+          if (necesario > disponible) {
+            const repartir = (necesario - disponible) / (rango.r2 - rango.r1 + 1)
+            for (let rr = rango.r1; rr <= rango.r2; rr++) extra.set(rr, (extra.get(rr) ?? 0) + repartir)
+          }
+        }
+      }
+      const alturas: number[] = [0]
+      for (let r = 1; r <= nFilas; r++) alturas[r] = base[r] + (extra.get(r) ?? 0)
+      return alturas
+    }
+
+    // escala inicial por ancho; si la hoja pide 1 página de alto, se ajusta hasta que
+    // el contenido completo quepa en la página única (como el «ajustar a la página» de Excel)
+    let escala = Math.min(1, anchoUtil / anchoTotal)
+    let alturas = calcularAlturas(escala)
+    if (encajeUnaPagina) {
+      const objetivoAlto = altoUtil - 3 // margen de seguridad contra el redondeo flotante de la última fila
+      for (let iter = 0; iter < 8; iter++) {
+        const altoContenido = alturas.slice(1, nF + 1).reduce((a, b) => a + b, 0) * escala
+        if (process.env.PDF_DEBUG) console.error(`[pdf] encaje iter=${iter} escala=${escala.toFixed(3)} altoContenido=${altoContenido.toFixed(1)} objetivo=${objetivoAlto.toFixed(1)} nF=${nF} nFilas=${nFilas}`)
+        if (altoContenido <= objetivoAlto || escala <= 0.2) break
+        escala = Math.max(escala * (objetivoAlto / altoContenido), 0.2)
+        alturas = calcularAlturas(escala)
+      }
+    }
     const aw = anchos.map((a) => a * escala)
     const anchoTotalEsc = anchoTotal * escala
     const centrada = (ws.pageSetup as { horizontalCentered?: boolean } | undefined)?.horizontalCentered === true
-    const x0 = centrada ? (pagW - anchoTotalEsc) / 2 : MARGEN
+    const x0 = centrada ? mIzq + Math.max((anchoUtil - anchoTotalEsc) / 2, 0) : mIzq
     const anchoSpan = (r: Rango) => aw.slice(r.c1, Math.min(r.c2, nC) + 1).reduce((a, b) => a + b, 0)
     const altoSpanEsc = (r: Rango) => {
       let s = 0
@@ -281,18 +310,20 @@ export async function renderizarPdf(xlsx: Buffer): Promise<Buffer> {
       return s
     }
 
-    // pasada 2: dibujar con salto de página por fila
+    // pasada 2: dibujar con salto de página por fila (registro páginas para las imágenes)
     let pag: PDFPage = doc.addPage([pagW, pagH])
-    let y = pagH - MARGEN
+    const paginasInfo: { pag: PDFPage; filaInicial: number }[] = [{ pag, filaInicial: 1 }]
+    let y = pagH - mSup
     let paginas = 1
     for (let r = 1; r <= nF; r++) {
       const hFila = alturas[r] * escala
       if (process.env.PDF_DEBUG && r >= 18 && r <= 25) console.error(`[pdf] fila ${r} altura=${alturas[r]} y=${y.toFixed(1)} hFila=${hFila.toFixed(1)} fondo=${(y - hFila).toFixed(1)}`)
-      if (y - hFila < MARGEN) {
+      if (y - hFila < mInf) {
         if (paginas >= MAX_PAGINAS) break
         pag = doc.addPage([pagW, pagH])
+        paginasInfo.push({ pag, filaInicial: r })
         paginas++
-        y = pagH - MARGEN
+        y = pagH - mSup
       }
       const yFondo = y - hFila
 
@@ -359,6 +390,42 @@ export async function renderizarPdf(xlsx: Buffer): Promise<Buffer> {
         }
       }
       y = yFondo
+    }
+
+    // imágenes incrustadas (firmas digitales): el motor JS no las dibujaba y las
+    // PDF de Vercel salían sin firma; ahora se dibujan en la página de su fila ancla
+    type AnclaImagen = { type?: string; imageId?: number; range?: { tl?: { nativeCol: number; nativeColOff: number; nativeRow: number; nativeRowOff: number }; ext?: { width: number; height: number } } }
+    const imagenesHoja = ((ws as unknown as { model?: { media?: AnclaImagen[] } }).model?.media ?? []) as AnclaImagen[]
+    const obtenerImagen = (wb as unknown as { getImage?: (id: number) => { extension?: string; buffer?: Buffer | { data?: number[] } } }).getImage?.bind(wb)
+    if (obtenerImagen) {
+      for (const img of imagenesHoja) {
+        if (img.type !== 'image' || !img.range?.tl || !img.range?.ext) continue
+        try {
+          const bin = obtenerImagen(img.imageId ?? -1)
+          const crudo = bin?.buffer
+          if (!crudo) continue
+          const datos = Buffer.isBuffer(crudo) ? crudo : Buffer.from((crudo as { data?: number[] }).data ?? [])
+          if (!datos.length) continue
+          const embebida = bin.extension === 'jpg' || bin.extension === 'jpeg' ? await doc.embedJpg(datos) : await doc.embedPng(datos)
+          const ancla = img.range.tl
+          // página cuya fila inicial es la más cercana por encima del ancla de la imagen
+          let idxPag = 0
+          for (let i = 0; i < paginasInfo.length; i++) if (ancla.nativeRow >= paginasInfo[i].filaInicial - 1) idxPag = i
+          const inicio = paginasInfo[idxPag].filaInicial
+          let ySuperior = mSup // distancia desde el borde superior de la página
+          for (let r = inicio; r <= Math.min(ancla.nativeRow, nF); r++) ySuperior += alturas[r] * escala
+          ySuperior += (ancla.nativeRowOff / 9525) * 0.75 * escala
+          const anchoImagen = img.range.ext.width * 0.75 * escala
+          const altoImagen = img.range.ext.height * 0.75 * escala
+          const xImagen = x0
+            + aw.slice(1, Math.min(ancla.nativeCol, nC) + 1).reduce((a, b) => a + b, 0)
+            + (ancla.nativeColOff / 9525) * 0.75 * escala
+          const yImagen = pagH - ySuperior - altoImagen
+          if (yImagen >= 0 && xImagen >= 0) {
+            paginasInfo[idxPag].pag.drawImage(embebida, { x: xImagen, y: yImagen, width: anchoImagen, height: altoImagen })
+          }
+        } catch { /* imagen inválida: omitir */ }
+      }
     }
   }
 
