@@ -174,9 +174,11 @@ export async function renderizarPdf(xlsx: Buffer): Promise<Buffer> {
       anchos[c] = (Math.round(w * 7) + 5) * 0.75
     }
 
-    // celdas combinadas: rangos ancla y celdas cubiertas
+    // celdas combinadas: rangos ancla y celdas cubiertas (con su rango para no
+    // dibujar los bordes INTERNOS de la combinación, que Excel/LibreOffice ocultan)
     const anclas = new Map<string, Rango>()
     const cubiertas = new Set<string>()
+    const rangoCubierto = new Map<string, Rango>() // incluye el ancla: unifica la lógica de perímetro
     let maxFilaMerge = 0
     let maxColMerge = 0
     for (const ref of ((ws as unknown as { model?: { merges?: string[] } }).model?.merges ?? [])) {
@@ -189,6 +191,7 @@ export async function renderizarPdf(xlsx: Buffer): Promise<Buffer> {
       maxColMerge = Math.max(maxColMerge, rango.c2)
       for (let r = rango.r1; r <= rango.r2; r++) {
         for (let c = rango.c1; c <= rango.c2; c++) {
+          rangoCubierto.set(`${r},${c}`, rango)
           if (r !== rango.r1 || c !== rango.c1) cubiertas.add(`${r},${c}`)
         }
       }
@@ -247,11 +250,14 @@ export async function renderizarPdf(xlsx: Buffer): Promise<Buffer> {
     const encajeUnaPagina = ajuste?.fitToHeight === 1
 
     // alturas con crecimiento para texto envuelto, evaluadas a la escala dada
-    // (el texto envuelve al ancho ya escalado; el alto queda en unidades de fila)
-    const calcularAlturas = (esc: number): number[] => {
+    // (el texto envuelve al ancho ya escalado; el alto queda en unidades de fila).
+    // Devuelve además la altura MÍNIMA que cada fila necesita para que su texto
+    // quepa sin recortarse (piso de compresión para el encaje a una página).
+    const calcularAlturas = (esc: number): { alturas: number[]; pisos: number[] } => {
       const base: number[] = [0]
       for (let r = 1; r <= nFilas; r++) base[r] = ws.getRow(r).height ?? 15
       const extra = new Map<number, number>()
+      const piso = new Map<number, number>()
       const celdaAlto = (r: Rango) => {
         let s = 0
         for (let i = r.r1; i <= r.r2; i++) s += base[i] + (extra.get(i) ?? 0)
@@ -272,31 +278,97 @@ export async function renderizarPdf(xlsx: Buffer): Promise<Buffer> {
           const tam = cell.font?.size ?? 11
           const f = cell.font?.bold ? negrita : normal
           const lineas = partirLineas(t, Math.max(anchoCelda * esc - 8, 10), f, tam * esc).length
-          const necesario = lineas * tam * LINEA + 6 / esc
+          // necesario en PUNTOS DE PÁGINA (letra ya escalada); las alturas de fila
+          // viven en unidades de fila: convertir dividiendo por la escala
+          const necesarioPt = lineas * tam * esc * LINEA + 6
+          const necesario = necesarioPt / Math.max(esc, 0.01) // unidades de fila
+          const reparte = rango.r2 - rango.r1 + 1
+          const porFila = necesario / reparte
           const disponible = celdaAlto(rango)
           if (necesario > disponible) {
-            const repartir = (necesario - disponible) / (rango.r2 - rango.r1 + 1)
+            const repartir = (necesario - disponible) / reparte
             for (let rr = rango.r1; rr <= rango.r2; rr++) extra.set(rr, (extra.get(rr) ?? 0) + repartir)
           }
+          // piso: el texto no puede recortarse por más que se comprima la fila
+          for (let rr = rango.r1; rr <= rango.r2; rr++) piso.set(rr, Math.max(piso.get(rr) ?? 0, porFila))
         }
       }
       const alturas: number[] = [0]
-      for (let r = 1; r <= nFilas; r++) alturas[r] = base[r] + (extra.get(r) ?? 0)
-      return alturas
+      const pisos: number[] = [0]
+      for (let r = 1; r <= nFilas; r++) {
+        alturas[r] = base[r] + (extra.get(r) ?? 0)
+        pisos[r] = piso.get(r) ?? 0
+      }
+      return { alturas, pisos }
     }
 
-    // escala inicial por ancho; si la hoja pide 1 página de alto, se ajusta hasta que
-    // el contenido completo quepa en la página única (como el «ajustar a la página» de Excel)
+    // ¿La fila tiene celdas con borde (estructura de tabla/caja oficial)? Las filas
+    // con estructura no se comprimen: mantienen el diseño de la plantilla; las
+    // filas vacías de relleno sí pueden reducirse sin alterar el contenido.
+    const conBordeFila: boolean[] = [false]
+    for (let r = 1; r <= nF; r++) {
+      let borde = false
+      for (let c = 1; c <= nC; c++) {
+        const bordes = ws.getRow(r).getCell(c).border as Record<string, { style?: string } | undefined> | undefined
+        if (bordes && Object.values(bordes).some((b) => b?.style)) { borde = true; break }
+      }
+      conBordeFila[r] = borde
+    }
+
+    /** piso de cada fila: lo que su texto necesita (filas con texto) o lo que la
+     *  plantilla declara (filas con estructura); las filas de relleno sin bordes
+     *  se permiten comprimir al 35% de su altura original. */
+    const pisoDeFila = (r: number, alturas: number[], pisos: number[]): number => {
+      if (pisos[r] > 0) return pisos[r] // fila con texto: mínimo lo que ocupa el texto
+      const base = ws.getRow(r).height ?? 15
+      return base * (conBordeFila[r] ? 1 : 0.35)
+    }
+
+    /** comprime el excedente de altura (relleno y espaciado sobrante) hasta el
+     *  objetivo, SIN recortar texto; devuelve null si el piso total ya excede
+     *  el objetivo (entonces toca reducir la letra). Todas las magnitudes están
+     *  en unidades de fila y se comparan contra el objetivo convertido. */
+    const comprimir = (alturas: number[], pisos: number[], objetivo: number, esc: number): number[] | null => {
+      const objetivoFilas = objetivo / Math.max(esc, 0.01)
+      const total = alturas.slice(1, nF + 1).reduce((a, b) => a + b, 0)
+      if (total <= objetivoFilas) return alturas
+      let excedente = 0
+      const comprimidas: number[] = [0]
+      for (let r = 1; r <= nF; r++) {
+        const piso = pisoDeFila(r, alturas, pisos)
+        excedente += Math.max(alturas[r] - piso, 0)
+        comprimidas[r] = piso
+      }
+      if (excedente <= 0.5 || comprimidas.slice(1, nF + 1).reduce((a, b) => a + b, 0) > objetivoFilas) return null
+      // reparte el recorte proporcionalmente al excedente de cada fila
+      const k = Math.max((total - objetivoFilas) / excedente, 0)
+      for (let r = 1; r <= nF; r++) {
+        const piso = pisoDeFila(r, alturas, pisos)
+        comprimidas[r] = alturas[r] - (alturas[r] - piso) * k
+      }
+      return comprimidas
+    }
+
+    // escala inicial por ancho; si la hoja pide 1 página de alto, primero se
+    // COMPRIME el relleno sobrante (sin tocar la letra) y solo si aún no cabe se
+    // reduce la escala de todo, como el «ajustar a la página» de Excel
     let escala = Math.min(1, anchoUtil / anchoTotal)
-    let alturas = calcularAlturas(escala)
+    let { alturas, pisos } = calcularAlturas(escala)
     if (encajeUnaPagina) {
       const objetivoAlto = altoUtil - 3 // margen de seguridad contra el redondeo flotante de la última fila
       for (let iter = 0; iter < 8; iter++) {
-        const altoContenido = alturas.slice(1, nF + 1).reduce((a, b) => a + b, 0) * escala
-        if (process.env.PDF_DEBUG) console.error(`[pdf] encaje iter=${iter} escala=${escala.toFixed(3)} altoContenido=${altoContenido.toFixed(1)} objetivo=${objetivoAlto.toFixed(1)} nF=${nF} nFilas=${nFilas}`)
-        if (altoContenido <= objetivoAlto || escala <= 0.2) break
+        const comprimidas = comprimir(alturas, pisos, objetivoAlto, escala)
+        const altoContenido = (comprimidas ?? alturas).slice(1, nF + 1).reduce((a, b) => a + b, 0) * escala
+        if (process.env.PDF_DEBUG) console.error(`[pdf] encaje iter=${iter} escala=${escala.toFixed(3)} comprimidas=${!!comprimidas} altoContenido=${altoContenido.toFixed(1)} objetivo=${objetivoAlto.toFixed(1)} nF=${nF} nFilas=${nFilas}`)
+        if (altoContenido <= objetivoAlto) {
+          if (comprimidas) alturas = comprimidas
+          break
+        }
+        if (comprimidas) { alturas = comprimidas; continue } // aún no cabe: comprimido al piso, toca reducir letra
         escala = Math.max(escala * (objetivoAlto / altoContenido), 0.2)
-        alturas = calcularAlturas(escala)
+        const recalculo = calcularAlturas(escala)
+        alturas = recalculo.alturas
+        pisos = recalculo.pisos
       }
     }
     const aw = anchos.map((a) => a * escala)
@@ -317,7 +389,7 @@ export async function renderizarPdf(xlsx: Buffer): Promise<Buffer> {
     let paginas = 1
     for (let r = 1; r <= nF; r++) {
       const hFila = alturas[r] * escala
-      if (process.env.PDF_DEBUG && r >= 18 && r <= 25) console.error(`[pdf] fila ${r} altura=${alturas[r]} y=${y.toFixed(1)} hFila=${hFila.toFixed(1)} fondo=${(y - hFila).toFixed(1)}`)
+      if (process.env.PDF_DEBUG && r >= (Number(process.env.PDF_DEBUG_ROWS ?? 18)) && r <= 25) console.error(`[pdf] fila ${r} altura=${alturas[r]} piso=${pisos[r]} y=${y.toFixed(1)} hFila=${hFila.toFixed(1)} fondo=${(y - hFila).toFixed(1)}`)
       if (y - hFila < mInf) {
         if (paginas >= MAX_PAGINAS) break
         pag = doc.addPage([pagW, pagH])
@@ -327,7 +399,9 @@ export async function renderizarPdf(xlsx: Buffer): Promise<Buffer> {
       }
       const yFondo = y - hFila
 
-      // rellenos y bordes de todas las celdas (incluidas las cubiertas por combinación)
+      // rellenos y bordes de todas las celdas; en las celdas cubiertas por una
+      // combinación solo se trazan los lados que coinciden con el PERÍMETRO del
+      // rango (los bordes internos no se dibujan, como en Excel/LibreOffice)
       for (let c = 1; c <= nC; c++) {
         const cell = ws.getRow(r).getCell(c)
         const x = x0 + aw.slice(1, c).reduce((a, b) => a + b, 0)
@@ -338,9 +412,17 @@ export async function renderizarPdf(xlsx: Buffer): Promise<Buffer> {
         }
         const bordes = cell.border as Record<string, { style?: string; color?: { argb?: string } } | undefined> | undefined
         if (bordes) {
-          const trazo = (lado: string, sx: number, sy: number, ex: number, ey: number) => {
+          const rango = rangoCubierto.get(`${r},${c}`)
+          const visible = (lado: 'top' | 'bottom' | 'left' | 'right') => {
+            if (!rango) return true
+            if (lado === 'top') return r === rango.r1
+            if (lado === 'bottom') return r === rango.r2
+            if (lado === 'left') return c === rango.c1
+            return c === rango.c2
+          }
+          const trazo = (lado: 'top' | 'bottom' | 'left' | 'right', sx: number, sy: number, ex: number, ey: number) => {
             const b = bordes[lado]
-            if (!b?.style) return
+            if (!b?.style || !visible(lado)) return
             const grosor = b.style === 'thick' ? 2 : b.style === 'medium' || b.style === 'double' ? 1.4 : 0.7
             pag.drawLine({ start: { x: sx, y: sy }, end: { x: ex, y: ey }, thickness: grosor, color: b.color?.argb ? colorDe(b.color.argb, negro) : negro })
           }
@@ -382,7 +464,11 @@ export async function renderizarPdf(xlsx: Buffer): Promise<Buffer> {
           const anchoLinea = medir(linea, f, tam)
           if (halign === 'center') xTexto = x + (w - anchoLinea) / 2
           else if (halign === 'right') xTexto = x + w - anchoLinea - 4
-          if (yTexto - altoLinea * 0.85 >= yFondoSpan) {
+          // se dibuja toda línea cuya base quede dentro de la celda: antes se
+          // exigía margen de 0.85·línea y las segundas líneas de títulos se
+          // PERDÍAN cuando la fila quedaba justa; con 0.2 solo se descarta lo
+          // que realmente sobresaldría por debajo del borde
+          if (yTexto - altoLinea * 0.2 >= yFondoSpan) {
             if (process.env.PDF_DEBUG && r >= 20 && r <= 23) console.error(`[pdf] texto r${r}c${c} '${linea.slice(0, 24)}' x=${xTexto.toFixed(1)} y=${(yTexto - altoLinea * 0.2).toFixed(1)} yFondoSpan=${yFondoSpan.toFixed(1)} h=${h.toFixed(1)}`)
             try { pag.drawText(linea, { x: xTexto, y: yTexto - altoLinea * 0.2, size: tam, font: f, color }) } catch { /* glifo raro: omitir línea */ }
           }

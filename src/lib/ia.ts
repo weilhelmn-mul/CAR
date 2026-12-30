@@ -304,7 +304,7 @@ export type ContextoAtleta = {
 
 export type TipoIA =
   | 'f3_objetivos' | 'f3_testControles' | 'f3_detallePreparacion' | 'f3_competencias'
-  | 'f3_cumplimientoObjetivos' | 'f3_evaluacionGeneral'
+  | 'f3_cumplimientoObjetivos' | 'f3_evaluacionGeneral' | 'f3_todo'
   | 'f1_textos' | 'f1_seccion' | 'f1_observaciones' | 'f8' | 'f9'
   | 'informe_analisis' | 'ficha_informe' | 'comparativa' | 'chat'
 
@@ -342,15 +342,16 @@ function bloqueContenidoFormulario(datos: Record<string, unknown>): string {
 export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): { sistema: string; usuario: string; json: boolean } {
   const periodo = String(datos.periodoEtiqueta ?? '')
   const atleta = datos.atleta as ContextoAtleta | undefined
+  let resumen: Record<string, unknown> | undefined
 
+  // datos compartidos por todos los tipos f3_* (sección única o completa)
   if (tipo.startsWith('f3_') && atleta) {
-    const campo = CAMPOS_F3[tipo]
     const form = (datos.contenidoFormulario ?? {}) as Record<string, unknown>
     // secciones del F3 ya redactadas en pantalla (sin horario ni porcentajes, que van aparte)
     const seccionesEscritas = Object.fromEntries(
       Object.entries(form).filter(([k, v]) => !['horario', 'asistencia', 'cumplimiento'].includes(k) && typeof v === 'string' && v.trim() !== ''),
     )
-    const resumen = {
+    resumen = {
       Deportista: `${atleta.nombre} (${atleta.sexo}, categoría ${atleta.categoria}, ${atleta.edad != null ? `${atleta.edad} años` : 'sin edad registrada: fecha de nacimiento NO CONSTA en la ficha'})`,
       Deporte: `${atleta.deporte} — prueba: ${atleta.prueba} — nivel ${atleta.nivelTecnico} (${atleta.modalidad})`,
       Entrenador: atleta.entrenador,
@@ -361,10 +362,26 @@ export function construirPrompt(tipo: TipoIA, datos: Record<string, unknown>): {
       'Mejores marcas previas': atleta.mejoresAnteriores ?? [],
       ...(Object.keys(seccionesEscritas).length ? { 'Otras secciones ya redactadas en el formato': seccionesEscritas } : {}),
     }
+  }
+
+  if (tipo.startsWith('f3_') && tipo !== 'f3_todo' && atleta) {
+    const campo = CAMPOS_F3[tipo]
     return {
       sistema: 'Redactas secciones del FORMATO AT-F3 (informe técnico mensual del deportista).',
       usuario: `Datos: ${JSON.stringify(resumen, null, 1)}${bloqueContenidoFormulario(datos)}\n\nRedacta la sección "${campo.titulo}" del informe del periodo. ${campo.instruccion} Extensión: ${campo.ext}. Devuelve SOLO el texto de la sección, sin título.`,
       json: false,
+    }
+  }
+
+  // todas las secciones del AT-F3 en UNA sola respuesta (llenado de un clic;
+  // secciones breves para que el informe impreso siga cabiendo en una página)
+  if (tipo === 'f3_todo' && atleta) {
+    const guia = Object.entries(CAMPOS_F3).map(([k, v]) => `- "${k.replace('f3_', '')}": ${v.titulo.toLowerCase()} — ${v.instruccion}`).join('\n')
+    const pendientes = (datos.camposPendientes as string[] | undefined) ?? []
+    return {
+      sistema: 'Redactas el FORMATO AT-F3 completo (informe técnico mensual del deportista) en una sola respuesta.',
+      usuario: `Datos: ${JSON.stringify(resumen, null, 1)}${bloqueContenidoFormulario(datos)}\n\n${pendientes.length ? `Redacta SOLO estas secciones (las demás se conservan como están): ${pendientes.join(', ')}.\n` : 'Redacta TODAS las secciones.\n'}${guia}\n\nDevuelve JSON válido (sin markdown): {"objetivos": "...", "testControles": "...", "detallePreparacion": "...", "competencias": "...", "cumplimientoObjetivos": "...", "evaluacionGeneral": "..."}. Cada valor: texto técnico de 2 a 4 frases (máximo 90 palabras), en coherencia con los datos del sistema y con las demás secciones; no repitas frases literales entre secciones; no inventes marcas, nombres ni resultados que no estén en los datos.`,
+      json: true,
     }
   }
 

@@ -180,6 +180,11 @@ export async function exportF3(dep: { [k: string]: unknown }, datos: DatosF3, re
   p(ws, 'J9', Number(y))
   p(ws, 'D10', MESES_ES[parseInt(m) - 1])
   p(ws, 'D11', String(dep.entrenador ?? ''))
+  // la caja de objetivos (filas 14-16) se COMBINA a lo ancho: sin combinación el
+  // texto envuelve dentro de la columna B (≈1 cm) y el PDF sale ilegible
+  if (!esclavasDe(ws).has('B14')) {
+    try { ws.mergeCells('B14:J16') } catch { /* si el rango ya está combinado en la plantilla, continuar */ }
+  }
   p(ws, 'B14', datos.objetivos ?? '', true)
   // horario (D..J = lunes..domingo)
   const dias = ['D', 'E', 'F', 'G', 'H', 'I', 'J']

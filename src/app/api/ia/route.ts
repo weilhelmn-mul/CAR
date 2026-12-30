@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { esErrorCuota, respuestaErrorDB } from '@/lib/errores-db'
-import { pedirTexto, pedirJSON, construirPrompt, type ContextoAtleta, type TipoIA } from '@/lib/ia'
-import { rangoPeriodo, marcaTexto, nombreCompleto, MESES_ES, type TipoPeriodo } from '@/lib/periodos'
+import { pedirTexto, pedirJSON, construirPrompt, type TipoIA } from '@/lib/ia'
+import { contextoAtleta } from '@/lib/ia-contexto'
+import { rangoPeriodo, nombreCompleto, MESES_ES, type TipoPeriodo } from '@/lib/periodos'
 import { calcularEstadisticas } from '@/lib/analisis'
 
 // la generación de informes con IA puede tardar más que el límite por defecto
@@ -11,14 +12,6 @@ export const maxDuration = 60
 /** los informes se muestran como texto plano: quita negritas/títulos markdown */
 function limpiarMarkdown(t: string): string {
   return t.replace(/\*\*/g, '').replace(/^#+ /gm, '')
-}
-
-function edad(fechaNac: Date | null): number | null {
-  if (!fechaNac) return null // fecha de nacimiento NO CONSTA: sin edad calculable
-  const h = new Date()
-  let e = h.getUTCFullYear() - fechaNac.getUTCFullYear()
-  if (h.getUTCMonth() < fechaNac.getUTCMonth() || (h.getUTCMonth() === fechaNac.getUTCMonth() && h.getUTCDate() < fechaNac.getUTCDate())) e--
-  return e
 }
 
 /** número desde el body/formulario: null si viene vacío o no numérico */
@@ -63,27 +56,6 @@ async function datosConsolidadosF1(refMes: string, etiqueta: string) {
   }
 }
 
-async function contextoAtleta(depId: number, desde: Date, hasta: Date): Promise<ContextoAtleta | null> {
-  const dep = await db.deportista.findUnique({ where: { id: depId } })
-  if (!dep) return null
-  const res = await db.resultado.findMany({ where: { deportistaId: depId, fecha: { gte: desde, lt: hasta } }, orderBy: { fecha: 'asc' } })
-  const prev = await db.resultado.findMany({ where: { deportistaId: depId, fecha: { lt: desde } }, orderBy: { fecha: 'desc' }, take: 40 })
-  const mejoresPrev = new Map<string, { v: number; u: string }>()
-  prev.forEach((r) => {
-    if (!(r.marcaValor > 0)) return // filas sin marca: fuera del PB previo
-    const k = r.prueba
-    const a = mejoresPrev.get(k)
-    if (!a || (r.unidad === 'seg' ? r.marcaValor < a.v : r.marcaValor > a.v)) mejoresPrev.set(k, { v: r.marcaValor, u: r.unidad })
-  })
-  return {
-    nombre: nombreCompleto(dep), sexo: dep.sexo, categoria: dep.categoria, deporte: dep.deporte,
-    prueba: dep.prueba ?? 'no registrada', nivelTecnico: dep.nivelTecnico, modalidad: dep.modalidad,
-    entrenador: dep.entrenador ?? 'no asignado', edad: edad(dep.fechaNacimiento),
-    resultados: res.map((r) => ({ fecha: r.fecha.toISOString().slice(0, 10), competencia: r.competencia, prueba: r.prueba, marca: r.marcaValor > 0 ? marcaTexto(r.marcaValor, r.unidad) : (r.marca || 'sin marca') })),
-    mejoresAnteriores: [...mejoresPrev.entries()].map(([prueba, m]) => `${prueba}: ${marcaTexto(m.v, m.u)}`),
-  }
-}
-
 export async function POST(req: NextRequest) {
   try {
     const b = await req.json()
@@ -94,7 +66,7 @@ export async function POST(req: NextRequest) {
     const [y, m] = refMes.split('-').map(Number)
     const etiqueta = `${MESES_ES[m - 1]} ${y}`
 
-    if (tipo.startsWith('f3_')) {
+    if (tipo.startsWith('f3_') && tipo !== 'f3_todo') {
       const depId = Number(b.depId)
       const r = rangoPeriodo('MENSUAL', refMes)
       const atleta = await contextoAtleta(depId, r.desde, r.hasta)
@@ -106,6 +78,25 @@ export async function POST(req: NextRequest) {
       atleta.cumplimiento = num(form.cumplimiento) ?? f3?.cumplimiento ?? null
       const { sistema, usuario } = construirPrompt(tipo, { atleta, periodoEtiqueta: etiqueta, contenidoFormulario: form })
       return NextResponse.json({ texto: await pedirTexto(sistema, usuario, modeloSel) })
+    }
+
+    if (tipo === 'f3_todo') {
+      // TODAS las secciones del AT-F3 en UNA llamada (llenado de un clic)
+      const depId = Number(b.depId)
+      const r = rangoPeriodo('MENSUAL', refMes)
+      const atleta = await contextoAtleta(depId, r.desde, r.hasta)
+      if (!atleta) return NextResponse.json({ error: 'Deportista no encontrado' }, { status: 404 })
+      const f3 = await db.formatoF3.findUnique({ where: { deportistaId_periodo: { deportistaId: depId, periodo: refMes } } })
+      const form = (b.contenidoFormulario ?? {}) as Record<string, unknown>
+      atleta.asistencia = num(form.asistencia) ?? f3?.asistencia ?? null
+      atleta.cumplimiento = num(form.cumplimiento) ?? f3?.cumplimiento ?? null
+      const pendientes = Array.isArray(b.camposPendientes) ? b.camposPendientes.map(String) : []
+      const { sistema, usuario } = construirPrompt('f3_todo', { atleta, periodoEtiqueta: etiqueta, contenidoFormulario: form, camposPendientes: pendientes })
+      const json = await pedirJSON<Record<string, string>>(sistema, usuario, modeloSel)
+      const CLAVES_F3 = ['objetivos', 'testControles', 'detallePreparacion', 'competencias', 'cumplimientoObjetivos', 'evaluacionGeneral'] as const
+      const secciones: Record<string, string> = {}
+      for (const k of CLAVES_F3) if (typeof json[k] === 'string' && (json[k] as string).trim()) secciones[k] = (json[k] as string).trim()
+      return NextResponse.json({ secciones })
     }
 
     if (tipo === 'f1_textos') {

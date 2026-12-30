@@ -1,10 +1,10 @@
 'use client'
 
-// FORMATO AT-F3 — informe técnico mensual por deportista (con IA) + generación en lote (ZIP)
-import { useEffect, useState } from 'react'
+// FORMATO AT-F3 — informe técnico mensual por deportista (con IA) + generación en lote (ZIP) + llenado de un clic
+import { useEffect, useRef, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { Save, FolderDown, Loader2 } from 'lucide-react'
+import { Save, FolderDown, Loader2, Sparkles, Square } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
 import { api, cuerpoIA, useDeportistas, SelectorMes, BotonesExportar, AreaIA, descargar, etiquetaMes, nombreCompletoUI, TituloSeccion } from './ui-at'
 import { DIAS_SEM, HORARIO_DEFAULT } from '@/lib/periodos'
@@ -20,6 +20,8 @@ const vacio: DatosF3 = { objetivos: '', horario: HORARIO_DEFAULT, asistencia: nu
 
 type CampoIA = 'f3_objetivos' | 'f3_testControles' | 'f3_detallePreparacion' | 'f3_competencias' | 'f3_cumplimientoObjetivos' | 'f3_evaluacionGeneral'
 
+type ResultadoLlenado = { fuente: 'ia' | 'plantilla' | 'sin-cambios'; aviso?: string; nombre?: string }
+
 export default function FormatoF3() {
   const { lista } = useDeportistas()
   const [depId, setDepId] = useState<number | null>(null)
@@ -30,6 +32,11 @@ export default function FormatoF3() {
   // generación en lote: deportistas elegidos para el ZIP de Excel
   const [lote, setLote] = useState<Set<number>>(new Set())
   const [loteCargando, setLoteCargando] = useState(false)
+  // llenado de un clic (IA + respaldo automático) de los deportistas seleccionados
+  const [sobrescribir, setSobrescribir] = useState(false)
+  const [llenando, setLlenando] = useState<{ i: number; total: number; nombre: string } | null>(null)
+  const [resumenLlenado, setResumenLlenado] = useState<{ ia: number; plantilla: number; errores: string[]; aviso: string } | null>(null)
+  const cancelarRef = useRef(false)
   const activos = lista.filter((d) => d.activo && !d.retirado)
 
   useEffect(() => {
@@ -38,13 +45,17 @@ export default function FormatoF3() {
     setLote((prev) => (prev.size ? prev : new Set(activos.map((d) => d.id))))
   }, [lista])
 
-  useEffect(() => {
-    if (!depId) return
+  const cargar = (id: number, periodo: string) => {
     setCargando(true)
-    api<DatosF3>(`/api/formatos/f3?deportistaId=${depId}&periodo=${mes}`)
+    api<DatosF3>(`/api/formatos/f3?deportistaId=${id}&periodo=${periodo}`)
       .then((d) => setDatos({ ...vacio, ...d, horario: d.horario ?? HORARIO_DEFAULT }))
       .catch((e) => toast({ title: 'Error', description: e.message, variant: 'destructive' }))
       .finally(() => setCargando(false))
+  }
+
+  useEffect(() => {
+    if (!depId) return
+    cargar(depId, mes)
   }, [depId, mes])
 
   const guardar = async () => {
@@ -76,6 +87,61 @@ export default function FormatoF3() {
       if (marca) s.add(id); else s.delete(id)
       return s
     })
+  }
+
+  // llenado de un clic: recorre los deportistas seleccionados y redacta las
+  // secciones pendientes de cada informe (1 llamada por deportista). Tras el
+  // primer fallo de IA el resto usa el borrador automático (sin esperas).
+  const llenarLoteIA = async () => {
+    const ids = Array.from(lote)
+    if (!ids.length) return
+    cancelarRef.current = false
+    setResumenLlenado(null)
+    let sinIA = false
+    const resumen = { ia: 0, plantilla: 0, errores: [] as string[], aviso: '' }
+    let tocadoActual = false
+    for (let i = 0; i < ids.length; i++) {
+      if (cancelarRef.current) break
+      const d = lista.find((x) => x.id === ids[i])
+      const nombre = d ? nombreCompletoUI(d) : `deportista ${ids[i]}`
+      setLlenando({ i: i + 1, total: ids.length, nombre })
+      try {
+        const r = await api<ResultadoLlenado>('/api/formatos/f3/llenar', {
+          method: 'POST',
+          body: cuerpoIA({ depId: ids[i], periodo: mes, sobrescribir, sinIA }),
+        })
+        if (r.fuente === 'ia') resumen.ia++
+        else if (r.fuente === 'plantilla') {
+          resumen.plantilla++
+          if (!sinIA) { sinIA = true; resumen.aviso = r.aviso ?? '' } // IA caída: el resto va directo al borrador
+        }
+        if (ids[i] === depId) tocadoActual = true
+      } catch (e) {
+        resumen.errores.push(`${nombre}: ${e instanceof Error ? e.message : 'Error'}`)
+        if (!sinIA) sinIA = true // mismo motivo de fallo en toda la cadena: no repetir la espera
+      }
+    }
+    setLlenando(null)
+    setResumenLlenado(resumen)
+    if (tocadoActual && depId) cargar(depId, mes)
+    if (resumen.errores.length) toast({ title: 'Llenado con observaciones', description: `${resumen.errores.length} deportistas con error; revise el resumen.`, variant: 'destructive' })
+  }
+
+  // llenado del deportista abierto en pantalla (mismo endpoint, 1 llamada)
+  const llenarActualIA = async () => {
+    if (!depId) { toast({ title: 'Seleccione un deportista primero' }); return }
+    setLlenando({ i: 1, total: 1, nombre: nombreCompletoUI(lista.find((d) => d.id === depId) ?? ({} as never)) })
+    try {
+      const r = await api<ResultadoLlenado>('/api/formatos/f3/llenar', { method: 'POST', body: cuerpoIA({ depId, periodo: mes, sobrescribir: false }) })
+      if (r.fuente === 'ia') toast({ title: 'Secciones redactadas con IA', description: 'Solo se completaron las secciones vacías del informe.' })
+      else if (r.fuente === 'sin-cambios') toast({ title: 'Sin secciones vacías', description: r.aviso ?? 'Todas las secciones ya tienen contenido.' })
+      else toast({ title: 'Borrador automático (IA no disponible)', description: r.aviso ?? 'Se llenaron las secciones vacías con los datos del sistema.', variant: 'destructive' })
+      cargar(depId, mes)
+    } catch (e) {
+      toast({ title: 'No se pudo llenar con IA', description: e instanceof Error ? e.message : 'Error', variant: 'destructive' })
+    } finally {
+      setLlenando(null)
+    }
   }
 
   const generar = async (campo: CampoIA) => {
@@ -110,30 +176,58 @@ export default function FormatoF3() {
         <SelectorMes valor={mes} onChange={setMes} />
         {dep && <span className="text-sm text-slate-500">{dep.deporte} · {dep.prueba ?? 's/prueba'} · {dep.entrenador ?? 's/entrenador'}</span>}
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Button size="sm" className="bg-yellow-600 hover:bg-yellow-700" disabled={!depId || !!llenando} onClick={llenarActualIA} title="Redacta con IA todas las secciones vacías del informe y guarda">
+            {llenando && llenando.total === 1 ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Llenar secciones con IA
+          </Button>
           <Button size="sm" className="bg-red-800 hover:bg-red-900" disabled={!depId} onClick={guardar}><Save className="h-4 w-4" /> Guardar</Button>
           <BotonesExportar params={{ tipo: 'f3', depId: String(depId ?? ''), periodo: mes }} nombreBase={`FORMATO AT-F3 - ${dep ? nombreCompletoUI(dep) : ''} - ${etiquetaMes(mes)}`} />
         </div>
       </div>
 
-      {/* Generación en lote: ZIP de Excel con un AT-F3 por deportista */}
+      {/* Generación en lote: ZIP de Excel con un AT-F3 por deportista + llenado de un clic */}
       <details className="rounded-xl border bg-white shadow-sm" open>
         <summary className="cursor-pointer select-none px-4 py-2.5 text-sm font-bold uppercase tracking-wide text-red-900">
-          Generación en lote — Excel AT-F3 de todos o de varios deportistas (ZIP)
+          Generación en lote — llenar con IA y descargar el Excel AT-F3 de todos o de varios deportistas
         </summary>
         <div className="space-y-3 border-t px-4 py-3">
           <p className="text-xs text-slate-500">
-            Genera un archivo Excel oficial por cada deportista elegido del mes <b>{etiquetaMes(mes)}</b> y los descarga juntos en un ZIP.
-            Quienes aún no tienen informe guardado salen con el encabezado lleno (nombre, deporte, mes) y las secciones en blanco, listas para llenar a mano.
+            Con <b>Llenar con IA</b> se redactan las secciones vacías del informe de cada deportista elegido del mes <b>{etiquetaMes(mes)}</b> y se guardan
+            (una llamada IA por deportista; si la IA no responde, se llena con un borrador técnico automático hecho con los datos del sistema).
+            Con <b>Descargar ZIP</b> se genera un Excel oficial por deportista y se descargan juntos.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" className="border-red-800 text-red-900 hover:bg-red-50" onClick={() => setLote(new Set(lista.map((d) => d.id)))}>Todos ({lista.length})</Button>
             <Button size="sm" variant="outline" className="border-red-800 text-red-900 hover:bg-red-50" onClick={() => setLote(new Set(activos.map((d) => d.id)))}>Solo activos ({activos.length})</Button>
             <Button size="sm" variant="outline" className="border-red-800 text-red-900 hover:bg-red-50" onClick={() => setLote(new Set())}>Ninguno</Button>
-            <Button size="sm" className="ml-auto bg-red-800 hover:bg-red-900" disabled={!lote.size || loteCargando || cargando} onClick={generarLote}>
+            <label className="flex items-center gap-1.5 text-xs text-slate-600" title="Por defecto solo se completan las secciones vacías; al activarlo se regeneran TODAS las secciones con IA">
+              <input type="checkbox" className="h-3.5 w-3.5 accent-red-800" checked={sobrescribir} onChange={(e) => setSobrescribir(e.target.checked)} />
+              Sobrescribir lo ya escrito
+            </label>
+            <Button size="sm" className="ml-auto bg-yellow-600 hover:bg-yellow-700" disabled={!lote.size || !!llenando} onClick={llenarLoteIA} title="Redacta con IA las secciones vacías de cada deportista elegido y guarda los informes">
+              {llenando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Llenar con IA ({lote.size})
+            </Button>
+            <Button size="sm" className="bg-red-800 hover:bg-red-900" disabled={!lote.size || loteCargando || !!llenando} onClick={generarLote}>
               {loteCargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderDown className="h-4 w-4" />}
               Descargar ZIP ({lote.size} {lote.size === 1 ? 'deportista' : 'deportistas'})
             </Button>
           </div>
+          {llenando && (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Llenando {llenando.i} de {llenando.total}: <b>{llenando.nombre}</b>…
+              <Button size="sm" variant="outline" className="h-6 border-amber-400 px-2 text-xs text-amber-900" onClick={() => { cancelarRef.current = true }}>
+                <Square className="h-3 w-3" /> Detener
+              </Button>
+            </div>
+          )}
+          {resumenLlenado && !llenando && (
+            <div className="rounded-md border bg-slate-50 px-3 py-2 text-xs text-slate-700">
+              <b>Resultado del llenado:</b> {resumenLlenado.ia} con IA · {resumenLlenado.plantilla} con borrador automático
+              {resumenLlenado.errores.length ? ` · ${resumenLlenado.errores.length} con error` : ''}
+              {resumenLlenado.aviso && <p className="mt-1 text-amber-800">{resumenLlenado.aviso}</p>}
+              {!!resumenLlenado.errores.length && <ul className="mt-1 list-disc pl-4 text-red-700">{resumenLlenado.errores.slice(0, 5).map((e, i) => <li key={i}>{e}</li>)}{resumenLlenado.errores.length > 5 && <li>… {resumenLlenado.errores.length - 5} más</li>}</ul>}
+            </div>
+          )}
           {lista.length ? (
             <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
               {lista.map((d) => (
